@@ -10,7 +10,7 @@ QUESTIONS_FILE = DATA_DIR / "eval_questions.json"
 RESULTS_FILE = DATA_DIR / "eval_results.json"
 
 TOP_K = 5
-REQUEST_DELAY_SECONDS = 4.5  # stay under Gemini free-tier RPM limit (2 calls/question)
+REQUEST_DELAY_SECONDS = 15  # free-tier RPM is tight for gemini-3.6-flash; 4.5s hit 429s
 
 
 def recall_at_k(expected_article: str, hits: list[dict]) -> bool:
@@ -19,9 +19,18 @@ def recall_at_k(expected_article: str, hits: list[dict]) -> bool:
 
 def run_eval() -> list[dict]:
     questions = json.loads(QUESTIONS_FILE.read_text(encoding="utf-8"))
+
     results = []
+    done_ids = set()
+    if RESULTS_FILE.exists():
+        results = json.loads(RESULTS_FILE.read_text(encoding="utf-8"))
+        done_ids = {r["id"] for r in results}
+        if done_ids:
+            print(f"Resuming: {len(done_ids)}/{len(questions)} questions already have results, skipping them.")
 
     for i, q in enumerate(questions, 1):
+        if q["id"] in done_ids:
+            continue
         print(f"[{i}/{len(questions)}] {q['question']}")
 
         hits = retrieve(q["question"], top_k=TOP_K)

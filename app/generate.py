@@ -25,7 +25,7 @@ RAG_PROMPT_TEMPLATE = """Ты — ассистент, отвечающий на 
 Ответ:"""
 
 
-MAX_RETRIES = 3
+MAX_RETRIES = 4
 RETRYABLE_STATUS_CODES = {429, 500, 503}
 
 
@@ -44,7 +44,7 @@ def call_gemini(prompt: str) -> str:
             )
         except requests.exceptions.RequestException as exc:
             if attempt < MAX_RETRIES:
-                wait = 5 * attempt
+                wait = 15 * attempt
                 print(f"  Gemini request failed ({exc.__class__.__name__}), retrying in {wait}s (attempt {attempt}/{MAX_RETRIES})...")
                 time.sleep(wait)
                 continue
