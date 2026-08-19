@@ -1,4 +1,5 @@
 import os
+import time
 
 import requests
 from dotenv import load_dotenv
@@ -24,20 +25,32 @@ RAG_PROMPT_TEMPLATE = """Ты — ассистент, отвечающий на 
 Ответ:"""
 
 
+MAX_RETRIES = 3
+RETRYABLE_STATUS_CODES = {429, 500, 503}
+
+
 def call_gemini(prompt: str) -> str:
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         raise RuntimeError("GEMINI_API_KEY is not set (add it to код/.env)")
 
-    resp = requests.post(
-        GEMINI_URL,
-        params={"key": api_key},
-        json={"contents": [{"parts": [{"text": prompt}]}]},
-        timeout=60,
-    )
-    resp.raise_for_status()
-    data = resp.json()
-    return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+    for attempt in range(1, MAX_RETRIES + 1):
+        resp = requests.post(
+            GEMINI_URL,
+            params={"key": api_key},
+            json={"contents": [{"parts": [{"text": prompt}]}]},
+            timeout=60,
+        )
+        if resp.status_code in RETRYABLE_STATUS_CODES and attempt < MAX_RETRIES:
+            wait = 5 * attempt
+            print(f"  Gemini {resp.status_code}, retrying in {wait}s (attempt {attempt}/{MAX_RETRIES})...")
+            time.sleep(wait)
+            continue
+        resp.raise_for_status()
+        data = resp.json()
+        return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+
+    raise AssertionError("unreachable")
 
 
 def generate_baseline(question: str) -> str:
