@@ -10,7 +10,7 @@ QUESTIONS_FILE = DATA_DIR / "eval_questions.json"
 RESULTS_FILE = DATA_DIR / "eval_results.json"
 
 TOP_K = 5
-REQUEST_DELAY_SECONDS = 15  # free-tier RPM is tight for gemini-3.6-flash; 4.5s hit 429s
+REQUEST_DELAY_SECONDS = 40  # free-tier quota recovers over ~10-15 min, not per-minute; space calls out
 
 
 def recall_at_k(expected_article: str, hits: list[dict]) -> bool:
