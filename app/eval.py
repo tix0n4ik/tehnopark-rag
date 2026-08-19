@@ -50,8 +50,7 @@ def run_eval() -> list[dict]:
                 "notes": "",
             }
         )
-
-    RESULTS_FILE.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+        RESULTS_FILE.write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
 
     hits_count = sum(r["recall_hit"] for r in results)
     print(f"\nRecall@{TOP_K}: {hits_count}/{len(results)} ({hits_count / len(results):.0%})")
