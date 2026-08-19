@@ -1,13 +1,13 @@
 import json
 import time
-from pathlib import Path
 
+from app import corpus
 from app.generate import RAG_PROMPT_TEMPLATE, call_llm, generate_baseline
 from app.index import retrieve
 
-DATA_DIR = Path(__file__).parent.parent / "data"
-QUESTIONS_FILE = DATA_DIR / "eval_questions.json"
-RESULTS_FILE = DATA_DIR / "eval_results.json"
+_paths = corpus.get()
+QUESTIONS_FILE = _paths["eval_questions_file"]
+RESULTS_FILE = _paths["eval_results_file"]
 
 TOP_K = 5
 REQUEST_DELAY_SECONDS = 3  # OpenRouter free-tier: 20 req/min, 50 req/day without added credits

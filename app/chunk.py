@@ -1,10 +1,11 @@
 import json
-from pathlib import Path
 
-DATA_DIR = Path(__file__).parent.parent / "data"
-RAW_DIR = DATA_DIR / "raw"
-MANIFEST_FILE = DATA_DIR / "raw_manifest.json"
-CHUNKS_FILE = DATA_DIR / "chunks.json"
+from app import corpus
+
+_paths = corpus.get()
+RAW_DIR = _paths["raw_dir"]
+MANIFEST_FILE = _paths["manifest_file"]
+CHUNKS_FILE = _paths["chunks_file"]
 
 MAX_WORDS = 350
 OVERLAP_WORDS = 60

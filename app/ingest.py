@@ -1,8 +1,9 @@
 import json
 import time
-from pathlib import Path
 
 import requests
+
+from app import corpus
 
 WIKI_API = "https://ru.wikipedia.org/w/api.php"
 # TextExtracts only returns a full (non-truncated) extract for ONE page per
@@ -13,10 +14,10 @@ HEADERS = {
     "User-Agent": "TehnoparkRAGProject/0.1 (school research project; contact via project owner)"
 }
 
-DATA_DIR = Path(__file__).parent.parent / "data"
-TITLES_FILE = DATA_DIR / "wikipedia_titles.txt"
-RAW_DIR = DATA_DIR / "raw"
-MANIFEST_FILE = DATA_DIR / "raw_manifest.json"
+_paths = corpus.get()
+TITLES_FILE = _paths["titles_file"]
+RAW_DIR = _paths["raw_dir"]
+MANIFEST_FILE = _paths["manifest_file"]
 
 
 def read_titles() -> list[str]:

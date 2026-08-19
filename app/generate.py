@@ -4,6 +4,7 @@ import time
 import requests
 from dotenv import load_dotenv
 
+from app import corpus
 from app.index import retrieve
 
 load_dotenv()
@@ -11,16 +12,18 @@ load_dotenv()
 OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3-super-120b-a12b:free")
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
-RAG_PROMPT_TEMPLATE = """Ты — ассистент, отвечающий на вопросы по теме "Искусственный интеллект и машинное обучение" на основе предоставленных фрагментов статей.
+TOPIC_NAME = corpus.get()["topic_name"]
+
+RAG_PROMPT_TEMPLATE = """Ты — ассистент, отвечающий на вопросы по теме "{topic}" на основе предоставленных фрагментов статей.
 
 Отвечай ТОЛЬКО на основе текста ниже. Если в тексте нет ответа на вопрос — так и скажи, не придумывай.
 
 Контекст:
-{context}
+{{context}}
 
-Вопрос: {question}
+Вопрос: {{question}}
 
-Ответ:"""
+Ответ:""".format(topic=TOPIC_NAME)
 
 
 MAX_RETRIES = 4

@@ -4,12 +4,16 @@ from pathlib import Path
 import chromadb
 from sentence_transformers import SentenceTransformer
 
-DATA_DIR = Path(__file__).parent.parent / "data"
-CHUNKS_FILE = DATA_DIR / "chunks.json"
+from app import corpus
+
+_paths = corpus.get()
+CHUNKS_FILE = _paths["chunks_file"]
+# Chroma persistent dir is shared across corpora; each corpus gets its own
+# collection inside it (see COLLECTION_NAME) so they don't mix.
 CHROMA_DIR = Path(__file__).parent.parent / "chroma_db"
 
 EMBEDDING_MODEL = "paraphrase-multilingual-MiniLM-L12-v2"
-COLLECTION_NAME = "wikipedia_ai_ml"
+COLLECTION_NAME = _paths["collection"]
 
 _model: SentenceTransformer | None = None
 
