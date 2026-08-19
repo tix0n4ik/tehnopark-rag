@@ -8,7 +8,7 @@ from app.index import retrieve
 
 load_dotenv()
 
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.6-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")
 GEMINI_URL = (
     f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
 )
@@ -35,6 +35,8 @@ def call_gemini(prompt: str) -> str:
         raise RuntimeError("GEMINI_API_KEY is not set (add it to код/.env)")
 
     for attempt in range(1, MAX_RETRIES + 1):
+        wait = 15 * attempt
+
         try:
             resp = requests.post(
                 GEMINI_URL,
@@ -44,14 +46,12 @@ def call_gemini(prompt: str) -> str:
             )
         except requests.exceptions.RequestException as exc:
             if attempt < MAX_RETRIES:
-                wait = 15 * attempt
                 print(f"  Gemini request failed ({exc.__class__.__name__}), retrying in {wait}s (attempt {attempt}/{MAX_RETRIES})...")
                 time.sleep(wait)
                 continue
             raise
 
         if resp.status_code in RETRYABLE_STATUS_CODES and attempt < MAX_RETRIES:
-            wait = 5 * attempt
             print(f"  Gemini {resp.status_code}, retrying in {wait}s (attempt {attempt}/{MAX_RETRIES})...")
             time.sleep(wait)
             continue
