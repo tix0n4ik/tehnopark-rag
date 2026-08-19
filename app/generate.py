@@ -59,6 +59,16 @@ def call_llm(prompt: str) -> str:
             continue
         resp.raise_for_status()
         data = resp.json()
+
+        # OpenRouter sometimes returns HTTP 200 with an {"error": ...} body
+        # instead of "choices" when the upstream free-tier provider is overloaded.
+        if "choices" not in data:
+            if attempt < MAX_RETRIES:
+                print(f"  OpenRouter 200 with no choices ({data.get('error')}), retrying in {wait}s (attempt {attempt}/{MAX_RETRIES})...")
+                time.sleep(wait)
+                continue
+            raise RuntimeError(f"OpenRouter response had no 'choices' after {MAX_RETRIES} attempts: {data}")
+
         return data["choices"][0]["message"]["content"].strip()
 
     raise AssertionError("unreachable")
