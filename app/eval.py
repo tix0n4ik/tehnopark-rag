@@ -2,7 +2,7 @@ import json
 import time
 from pathlib import Path
 
-from app.generate import RAG_PROMPT_TEMPLATE, call_gemini, generate_baseline
+from app.generate import RAG_PROMPT_TEMPLATE, call_llm, generate_baseline
 from app.index import retrieve
 
 DATA_DIR = Path(__file__).parent.parent / "data"
@@ -10,7 +10,7 @@ QUESTIONS_FILE = DATA_DIR / "eval_questions.json"
 RESULTS_FILE = DATA_DIR / "eval_results.json"
 
 TOP_K = 5
-REQUEST_DELAY_SECONDS = 40  # free-tier quota recovers over ~10-15 min, not per-minute; space calls out
+REQUEST_DELAY_SECONDS = 3  # OpenRouter free-tier: 20 req/min, 50 req/day without added credits
 
 
 def recall_at_k(expected_article: str, hits: list[dict]) -> bool:
@@ -38,7 +38,7 @@ def run_eval() -> list[dict]:
 
         context = "\n\n".join(f"[{h['article']}]\n{h['text']}" for h in hits)
         rag_prompt = RAG_PROMPT_TEMPLATE.format(context=context, question=q["question"])
-        rag_answer = call_gemini(rag_prompt)
+        rag_answer = call_llm(rag_prompt)
         time.sleep(REQUEST_DELAY_SECONDS)
 
         baseline_answer = generate_baseline(q["question"])
