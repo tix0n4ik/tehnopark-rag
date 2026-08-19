@@ -8,7 +8,7 @@ from app.index import retrieve
 
 load_dotenv()
 
-OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "openai/gpt-oss-20b:free")
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3-super-120b-a12b:free")
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 RAG_PROMPT_TEMPLATE = """Ты — ассистент, отвечающий на вопросы по теме "Искусственный интеллект и машинное обучение" на основе предоставленных фрагментов статей.
