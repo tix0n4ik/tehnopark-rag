@@ -1,4 +1,5 @@
 import json
+import os
 import time
 
 from app import corpus
@@ -7,9 +8,14 @@ from app.index import retrieve
 
 _paths = corpus.get()
 QUESTIONS_FILE = _paths["eval_questions_file"]
-RESULTS_FILE = _paths["eval_results_file"]
 
-TOP_K = 5
+TOP_K = int(os.environ.get("TOP_K", "5"))
+# Non-default TOP_K writes to its own file so k=5 results (already graded) aren't overwritten.
+RESULTS_FILE = (
+    _paths["eval_results_file"]
+    if TOP_K == 5
+    else _paths["eval_results_file"].with_stem(_paths["eval_results_file"].stem + f"_k{TOP_K}")
+)
 REQUEST_DELAY_SECONDS = 3  # OpenRouter free-tier: 20 req/min, 50 req/day without added credits
 
 
