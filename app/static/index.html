@@ -46,36 +46,73 @@
   }
   #sources ul { margin: 4px 0 0; padding-left: 20px; }
   .error { color: #b00020; }
-  .upload-row {
+
+  .attachment-row {
     display: flex;
+    justify-content: center;
     align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    background: #eef2ff;
-    border-radius: 6px;
-    font-size: 0.9rem;
+    gap: 8px;
     flex-wrap: wrap;
+    margin-top: 20px;
   }
-  .upload-row input[type="file"] { font-size: 0.85rem; }
-  .upload-row button {
-    padding: 5px 12px;
+  .attach-btn {
+    background: #fff;
+    color: #1a1a1a;
+    border: 1px solid #ccc;
+    padding: 7px 14px;
     font-size: 0.85rem;
-    border-radius: 5px;
+    border-radius: 8px;
   }
-  #reset-btn { background: #666; display: none; }
-  #status-line { flex: 1; min-width: 200px; }
+  .file-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #eef2ff;
+    border: 1px solid #c7d2fe;
+    border-radius: 10px;
+    padding: 7px 8px 7px 12px;
+    font-size: 0.85rem;
+    max-width: 280px;
+  }
+  .file-chip.indexing { opacity: 0.6; }
+  .file-chip-icon { flex-shrink: 0; }
+  .file-chip-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .file-chip-remove {
+    background: none;
+    border: none;
+    color: #4338ca;
+    cursor: pointer;
+    font-size: 1.1rem;
+    line-height: 1;
+    padding: 0 2px;
+    flex-shrink: 0;
+  }
+  #corpus-label {
+    text-align: center;
+    color: #888;
+    font-size: 0.85rem;
+    margin-top: 6px;
+  }
 </style>
 </head>
 <body>
   <h1>Ассистент по базе статей</h1>
   <p class="sub">Отвечает только на основе найденных фрагментов (RAG), без домыслов.</p>
 
-  <div class="upload-row">
-    <span id="status-line">Источник: база статей по умолчанию</span>
+  <div class="attachment-row">
+    <button id="upload-btn" type="button" class="attach-btn">📎 Прикрепить файл</button>
+    <div id="file-chip" class="file-chip" hidden>
+      <span class="file-chip-icon">📄</span>
+      <span id="file-chip-name" class="file-chip-name"></span>
+      <button id="file-chip-remove" class="file-chip-remove" type="button" aria-label="Убрать файл">×</button>
+    </div>
     <input id="file-input" type="file" accept=".txt,.md" hidden>
-    <button id="upload-btn" type="button">Загрузить файл</button>
-    <button id="reset-btn" type="button">Вернуться к базе статей</button>
   </div>
+  <div id="corpus-label"></div>
 
   <form id="ask-form">
     <input id="question" type="text" placeholder="Например: что такое переобучение модели?" autofocus>
@@ -94,22 +131,32 @@
 
   const fileInput = document.getElementById('file-input');
   const uploadBtn = document.getElementById('upload-btn');
-  const resetBtn = document.getElementById('reset-btn');
-  const statusLine = document.getElementById('status-line');
+  const fileChip = document.getElementById('file-chip');
+  const fileChipName = document.getElementById('file-chip-name');
+  const fileChipRemove = document.getElementById('file-chip-remove');
+  const corpusLabel = document.getElementById('corpus-label');
 
-  function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  function showChip(name, indexing) {
+    fileChipName.textContent = name;
+    fileChip.hidden = false;
+    fileChip.classList.toggle('indexing', !!indexing);
+    uploadBtn.hidden = true;
+  }
+
+  function hideChip() {
+    fileChip.hidden = true;
+    uploadBtn.hidden = false;
   }
 
   async function refreshStatus() {
     const resp = await fetch('/status');
     const data = await resp.json();
     if (data.mode === 'upload') {
-      statusLine.innerHTML = 'Источник: файл <strong>' + escapeHtml(data.topic) + '</strong>';
-      resetBtn.style.display = 'inline-block';
+      showChip(data.topic, false);
+      corpusLabel.textContent = '';
     } else {
-      statusLine.textContent = 'Источник: база статей по умолчанию (' + data.topic + ')';
-      resetBtn.style.display = 'none';
+      hideChip();
+      corpusLabel.textContent = 'База статей по умолчанию: ' + data.topic;
     }
   }
 
@@ -120,29 +167,29 @@
     const file = fileInput.files[0];
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append('file', file);
-
-    uploadBtn.disabled = true;
-    statusLine.innerHTML = 'Индексирую <strong>' + escapeHtml(file.name) + '</strong>...';
+    showChip(file.name, true);
     try {
+      const formData = new FormData();
+      formData.append('file', file);
       const resp = await fetch('/upload', { method: 'POST', body: formData });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
       answerEl.textContent = `Файл «${data.filename}» загружен и разбит на ${data.chunks} фрагментов. Теперь можно задавать вопросы по нему.`;
       sourcesEl.innerHTML = '';
     } catch (err) {
-      statusLine.textContent = 'Ошибка загрузки: ' + err.message;
+      hideChip();
+      answerEl.textContent = 'Ошибка загрузки: ' + err.message;
+      answerEl.classList.add('error');
     } finally {
-      uploadBtn.disabled = false;
       fileInput.value = '';
       await refreshStatus();
     }
   });
 
-  resetBtn.addEventListener('click', async () => {
+  fileChipRemove.addEventListener('click', async () => {
     await fetch('/reset', { method: 'POST' });
     answerEl.textContent = 'Задайте вопрос выше.';
+    answerEl.classList.remove('error');
     sourcesEl.innerHTML = '';
     await refreshStatus();
   });
