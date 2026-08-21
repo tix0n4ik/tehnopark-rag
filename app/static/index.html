@@ -101,8 +101,16 @@
     max-width: 280px;
   }
   .file-chip.indexing { opacity: 0.6; }
+  .file-chip-swap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    cursor: pointer;
+  }
   .file-chip-icon { flex-shrink: 0; }
   .file-chip-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -134,8 +142,10 @@
   <div class="attachment-row">
     <button id="upload-btn" type="button" class="attach-btn">📎 Прикрепить файл</button>
     <div id="file-chip" class="file-chip" hidden>
-      <span class="file-chip-icon">📄</span>
-      <span id="file-chip-name" class="file-chip-name"></span>
+      <span id="file-chip-swap" class="file-chip-swap" role="button" tabindex="0" title="Заменить файл">
+        <span class="file-chip-icon">📄</span>
+        <span id="file-chip-name" class="file-chip-name"></span>
+      </span>
       <button id="file-chip-remove" class="file-chip-remove" type="button" aria-label="Убрать файл">×</button>
     </div>
     <input id="file-input" type="file" accept=".txt,.md" hidden>
@@ -159,6 +169,7 @@
   const fileInput = document.getElementById('file-input');
   const uploadBtn = document.getElementById('upload-btn');
   const fileChip = document.getElementById('file-chip');
+  const fileChipSwap = document.getElementById('file-chip-swap');
   const fileChipName = document.getElementById('file-chip-name');
   const fileChipRemove = document.getElementById('file-chip-remove');
   const uploadErrorEl = document.getElementById('upload-error');
@@ -198,8 +209,10 @@
     }
   }
 
-  // One button: click opens the native file picker, choosing a file uploads it immediately.
+  // Clicking either the attach button or the chip itself (to swap files) opens
+  // the native file picker; choosing a file uploads it immediately.
   uploadBtn.addEventListener('click', () => fileInput.click());
+  fileChipSwap.addEventListener('click', () => fileInput.click());
 
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
