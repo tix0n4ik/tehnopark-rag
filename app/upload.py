@@ -12,6 +12,12 @@ from app.index import get_model
 
 _state: dict = {"client": None, "collection": None, "filename": None}
 
+# chromadb.EphemeralClient() caches its underlying in-memory system by settings
+# (SharedSystemClient), so calling it again does NOT give a fresh store - it
+# reuses the same one. Create the client once and replace the collection
+# in-place on each upload instead of creating a "new" client per upload.
+_client = chromadb.EphemeralClient()
+
 
 def ingest_text(filename: str, text: str) -> int:
     pieces = chunk_article(text)
@@ -21,8 +27,9 @@ def ingest_text(filename: str, text: str) -> int:
     model = get_model()
     embeddings = model.encode(pieces).tolist()
 
-    client = chromadb.EphemeralClient()
-    collection = client.create_collection("uploaded_doc")
+    if "uploaded_doc" in [c.name for c in _client.list_collections()]:
+        _client.delete_collection("uploaded_doc")
+    collection = _client.create_collection("uploaded_doc")
     collection.add(
         ids=[f"chunk-{i}" for i in range(len(pieces))],
         documents=pieces,
@@ -30,7 +37,6 @@ def ingest_text(filename: str, text: str) -> int:
         metadatas=[{"chunk_index": i} for i in range(len(pieces))],
     )
 
-    _state["client"] = client
     _state["collection"] = collection
     _state["filename"] = filename
     return len(pieces)
@@ -45,7 +51,6 @@ def filename() -> str | None:
 
 
 def clear() -> None:
-    _state["client"] = None
     _state["collection"] = None
     _state["filename"] = None
 
