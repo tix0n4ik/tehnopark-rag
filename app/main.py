@@ -1,7 +1,14 @@
-from fastapi import FastAPI, HTTPException
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from app import upload as upload_store
+from app.generate import TOPIC_NAME, build_prompt, call_llm
 from app.generate import ask as run_ask
+
+MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
 
 app = FastAPI(title="Tehnopark RAG")
 
@@ -24,8 +31,68 @@ class AskResponse(BaseModel):
 def ask(request: AskRequest) -> AskResponse:
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="question must not be empty")
+
     try:
-        result = run_ask(request.question)
+        if upload_store.is_active():
+            hits = upload_store.retrieve(request.question)
+            context = "\n\n".join(h["text"] for h in hits)
+            prompt = build_prompt(f"загруженный файл «{upload_store.filename()}»", context, request.question)
+            answer = call_llm(prompt)
+            sources = [h["article"] for h in hits]
+        else:
+            result = run_ask(request.question)
+            answer = result["answer"]
+            sources = [s["article"] for s in result["sources"]]
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"LLM request failed: {exc}") from exc
-    return AskResponse(answer=result["answer"], sources=[s["article"] for s in result["sources"]])
+
+    return AskResponse(answer=answer, sources=sources)
+
+
+class UploadResponse(BaseModel):
+    filename: str
+    chunks: int
+
+
+@app.post("/upload", response_model=UploadResponse)
+async def upload_file(file: UploadFile) -> UploadResponse:
+    if not file.filename.lower().endswith((".txt", ".md")):
+        raise HTTPException(status_code=400, detail="only .txt and .md files are supported")
+
+    raw = await file.read()
+    if len(raw) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail=f"file too large (max {MAX_UPLOAD_BYTES // 1024} KB)")
+
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="file must be UTF-8 text")
+
+    try:
+        chunk_count = upload_store.ingest_text(file.filename, text)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return UploadResponse(filename=file.filename, chunks=chunk_count)
+
+
+class StatusResponse(BaseModel):
+    mode: str
+    topic: str
+
+
+@app.get("/status", response_model=StatusResponse)
+def status() -> StatusResponse:
+    if upload_store.is_active():
+        return StatusResponse(mode="upload", topic=upload_store.filename())
+    return StatusResponse(mode="corpus", topic=TOPIC_NAME)
+
+
+@app.post("/reset")
+def reset() -> dict[str, str]:
+    upload_store.clear()
+    return {"status": "ok"}
+
+
+# Mounted last so it doesn't shadow the API routes above.
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="static")
