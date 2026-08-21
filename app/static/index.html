@@ -4,13 +4,17 @@
 <meta charset="UTF-8">
 <title>Tehnopark RAG — ассистент</title>
 <style>
+  html, body { height: 100%; }
   body {
     font-family: system-ui, sans-serif;
-    max-width: 720px;
-    margin: 80px auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
     padding: 0 16px;
     color: #1a1a1a;
   }
+  .container { max-width: 720px; width: 100%; }
   h1 { font-size: 1.4rem; margin-bottom: 6px; }
   p.sub { color: #666; margin-top: 0; margin-bottom: 32px; }
   form { display: flex; gap: 8px; margin: 28px 0; }
@@ -90,15 +94,10 @@
     padding: 0 2px;
     flex-shrink: 0;
   }
-  #corpus-label {
-    text-align: center;
-    color: #888;
-    font-size: 0.85rem;
-    margin-top: 12px;
-  }
-</style>
+  </style>
 </head>
 <body>
+<div class="container">
   <h1>Ассистент по базе статей</h1>
   <p class="sub">Отвечает только на основе найденных фрагментов (RAG), без домыслов.</p>
 
@@ -111,7 +110,6 @@
     </div>
     <input id="file-input" type="file" accept=".txt,.md" hidden>
   </div>
-  <div id="corpus-label"></div>
 
   <form id="ask-form">
     <input id="question" type="text" placeholder="Например: что такое переобучение модели?" autofocus>
@@ -120,6 +118,7 @@
 
   <div id="answer">Задайте вопрос выше.</div>
   <div id="sources"></div>
+</div>
 
 <script>
   const form = document.getElementById('ask-form');
@@ -133,7 +132,6 @@
   const fileChip = document.getElementById('file-chip');
   const fileChipName = document.getElementById('file-chip-name');
   const fileChipRemove = document.getElementById('file-chip-remove');
-  const corpusLabel = document.getElementById('corpus-label');
 
   function showChip(name, indexing) {
     fileChipName.textContent = name;
@@ -152,10 +150,8 @@
     const data = await resp.json();
     if (data.mode === 'upload') {
       showChip(data.topic, false);
-      corpusLabel.textContent = '';
     } else {
       hideChip();
-      corpusLabel.textContent = 'База статей по умолчанию: ' + data.topic;
     }
   }
 
@@ -173,7 +169,7 @@
       const resp = await fetch('/upload', { method: 'POST', body: formData });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
-      answerEl.textContent = `Файл «${data.filename}» загружен и разбит на ${data.chunks} фрагментов. Теперь можно задавать вопросы по нему.`;
+      answerEl.textContent = `Файл «${data.filename}» загружен. Теперь можно задавать вопросы по нему.`;
       sourcesEl.innerHTML = '';
     } catch (err) {
       hideChip();
