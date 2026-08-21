@@ -97,11 +97,15 @@
   const resetBtn = document.getElementById('reset-btn');
   const statusLine = document.getElementById('status-line');
 
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
   async function refreshStatus() {
     const resp = await fetch('/status');
     const data = await resp.json();
     if (data.mode === 'upload') {
-      statusLine.textContent = 'Источник: загруженный файл «' + data.topic + '»';
+      statusLine.innerHTML = 'Источник: файл <strong>' + escapeHtml(data.topic) + '</strong>';
       resetBtn.style.display = 'inline-block';
     } else {
       statusLine.textContent = 'Источник: база статей по умолчанию (' + data.topic + ')';
@@ -120,7 +124,7 @@
     formData.append('file', file);
 
     uploadBtn.disabled = true;
-    statusLine.textContent = 'Индексирую файл...';
+    statusLine.innerHTML = 'Индексирую <strong>' + escapeHtml(file.name) + '</strong>...';
     try {
       const resp = await fetch('/upload', { method: 'POST', body: formData });
       const data = await resp.json();
