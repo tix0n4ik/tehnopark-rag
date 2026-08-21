@@ -73,13 +73,11 @@
   }
   .msg .sources ul { margin: 2px 0 0; padding-left: 16px; }
 
-  .attachment-row {
+  #attachment {
     display: flex;
     justify-content: center;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
     margin-bottom: 16px;
+    min-height: 34px;
   }
   .attach-btn {
     background: #fff;
@@ -92,30 +90,20 @@
   .file-chip {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     background: #eef2ff;
     border: 1px solid #c7d2fe;
     border-radius: 10px;
     padding: 7px 8px 7px 12px;
     font-size: 0.85rem;
-    max-width: 280px;
+    max-width: 320px;
   }
-  .file-chip.indexing { opacity: 0.6; }
-  .file-chip-swap {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    cursor: pointer;
-  }
-  .file-chip-icon { flex-shrink: 0; }
   .file-chip-name {
-    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .file-chip-remove {
+  .file-chip button {
     background: none;
     border: none;
     color: #4338ca;
@@ -139,18 +127,9 @@
   <h1>Ассистент по знаниям</h1>
   <p class="sub">Отвечает на основе базы знаний или вашего файла — только по фактам источника, без домыслов</p>
 
-  <div class="attachment-row">
-    <button id="upload-btn" type="button" class="attach-btn">📎 Прикрепить файл</button>
-    <div id="file-chip" class="file-chip" hidden>
-      <span id="file-chip-swap" class="file-chip-swap" role="button" tabindex="0" title="Заменить файл">
-        <span class="file-chip-icon">📄</span>
-        <span id="file-chip-name" class="file-chip-name"></span>
-      </span>
-      <button id="file-chip-remove" class="file-chip-remove" type="button" aria-label="Убрать файл">×</button>
-    </div>
-    <input id="file-input" type="file" accept=".txt,.md" hidden>
-  </div>
+  <div id="attachment"></div>
   <div id="upload-error" hidden></div>
+  <input id="file-input" type="file" accept=".txt,.md" hidden>
 
   <div id="chat" class="chat"></div>
 
@@ -163,19 +142,15 @@
 <script>
   const form = document.getElementById('ask-form');
   const input = document.getElementById('question');
-  const btn = document.getElementById('submit-btn');
+  const askBtn = document.getElementById('submit-btn');
   const chatEl = document.getElementById('chat');
 
   const fileInput = document.getElementById('file-input');
-  const uploadBtn = document.getElementById('upload-btn');
-  const fileChip = document.getElementById('file-chip');
-  const fileChipSwap = document.getElementById('file-chip-swap');
-  const fileChipName = document.getElementById('file-chip-name');
-  const fileChipRemove = document.getElementById('file-chip-remove');
+  const attachmentEl = document.getElementById('attachment');
   const uploadErrorEl = document.getElementById('upload-error');
 
   function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   }
 
   function addMessage(role, text) {
@@ -187,39 +162,75 @@
     return div;
   }
 
-  function showChip(name, indexing) {
-    fileChipName.textContent = name;
-    fileChip.hidden = false;
-    fileChip.classList.toggle('indexing', !!indexing);
-    uploadBtn.hidden = true;
+  // Single source of truth for the attachment area: every state change fully
+  // rebuilds this one element from scratch instead of toggling several
+  // elements' hidden/class state independently, which is easy to get out of
+  // sync (they did, repeatedly, in an earlier version of this file).
+  function renderAttachment(state) {
+    attachmentEl.innerHTML = '';
+
+    if (state.kind === 'file') {
+      const chip = document.createElement('div');
+      chip.className = 'file-chip';
+
+      const icon = document.createElement('span');
+      icon.textContent = '📄';
+      chip.appendChild(icon);
+
+      const name = document.createElement('span');
+      name.className = 'file-chip-name';
+      name.textContent = state.filename;
+      chip.appendChild(name);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.textContent = '×';
+      removeBtn.setAttribute('aria-label', 'Убрать файл');
+      removeBtn.addEventListener('click', doReset);
+      chip.appendChild(removeBtn);
+
+      attachmentEl.appendChild(chip);
+      return;
+    }
+
+    if (state.kind === 'loading') {
+      const span = document.createElement('span');
+      span.className = 'file-chip';
+      span.textContent = 'Загружаю «' + state.filename + '»...';
+      attachmentEl.appendChild(span);
+      return;
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'attach-btn';
+    btn.textContent = '📎 Прикрепить файл';
+    btn.addEventListener('click', () => fileInput.click());
+    attachmentEl.appendChild(btn);
   }
 
-  function hideChip() {
-    fileChip.hidden = true;
-    uploadBtn.hidden = false;
-  }
-
-  async function refreshStatus() {
+  async function loadStatus() {
     const resp = await fetch('/status');
     const data = await resp.json();
     if (data.mode === 'upload' && data.topic) {
-      showChip(data.topic, false);
+      renderAttachment({ kind: 'file', filename: data.topic });
     } else {
-      hideChip();
+      renderAttachment({ kind: 'none' });
     }
   }
 
-  // Clicking either the attach button or the chip itself (to swap files) opens
-  // the native file picker; choosing a file uploads it immediately.
-  uploadBtn.addEventListener('click', () => fileInput.click());
-  fileChipSwap.addEventListener('click', () => fileInput.click());
+  async function doReset() {
+    await fetch('/reset', { method: 'POST' });
+    await loadStatus();
+  }
 
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
     if (!file) return;
 
     uploadErrorEl.hidden = true;
-    showChip(file.name, true);
+    renderAttachment({ kind: 'loading', filename: file.name });
+
     try {
       const formData = new FormData();
       formData.append('file', file);
@@ -227,21 +238,15 @@
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
     } catch (err) {
-      hideChip();
       uploadErrorEl.textContent = 'Ошибка загрузки: ' + err.message;
       uploadErrorEl.hidden = false;
     } finally {
       fileInput.value = '';
-      await refreshStatus();
+      await loadStatus();
     }
   });
 
-  fileChipRemove.addEventListener('click', async () => {
-    await fetch('/reset', { method: 'POST' });
-    await refreshStatus();
-  });
-
-  refreshStatus();
+  loadStatus();
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -250,7 +255,7 @@
 
     addMessage('user', question);
     input.value = '';
-    btn.disabled = true;
+    askBtn.disabled = true;
     const pending = addMessage('assistant pending', 'Думаю...');
 
     try {
@@ -281,7 +286,7 @@
       pending.classList.add('error');
       pending.textContent = 'Ошибка: ' + err.message;
     } finally {
-      btn.disabled = false;
+      askBtn.disabled = false;
       chatEl.scrollTop = chatEl.scrollHeight;
     }
   });
