@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import upload as upload_store
-from app.generate import TOPIC_NAME, build_prompt, call_llm
+from app.generate import build_prompt, call_llm
 from app.generate import ask as run_ask
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
@@ -45,8 +45,10 @@ def ask(request: AskRequest) -> AskResponse:
     try:
         if upload_store.is_active():
             hits = upload_store.retrieve(request.question)
-            context = "\n\n".join(h["text"] for h in hits)
-            prompt = build_prompt(f"загруженный файл «{upload_store.filename()}»", context, request.question)
+            context = "\n\n".join(f"[{h['article']}]\n{h['text']}" for h in hits)
+            names = ", ".join(f"«{f}»" for f in upload_store.filenames())
+            topic = f"загруженные файлы: {names}"
+            prompt = build_prompt(topic, context, request.question)
             answer = call_llm(prompt)
             sources = [h["article"] for h in hits]
         else:
@@ -88,19 +90,29 @@ async def upload_file(file: UploadFile) -> UploadResponse:
 
 class StatusResponse(BaseModel):
     mode: str
-    topic: str
+    files: list[str]
 
 
 @app.get("/status", response_model=StatusResponse)
 def status() -> StatusResponse:
     if upload_store.is_active():
-        return StatusResponse(mode="upload", topic=upload_store.filename())
-    return StatusResponse(mode="corpus", topic=TOPIC_NAME)
+        return StatusResponse(mode="upload", files=upload_store.filenames())
+    return StatusResponse(mode="corpus", files=[])
 
 
 @app.post("/reset")
 def reset() -> dict[str, str]:
     upload_store.clear()
+    return {"status": "ok"}
+
+
+class RemoveRequest(BaseModel):
+    filename: str
+
+
+@app.post("/remove")
+def remove(request: RemoveRequest) -> dict[str, str]:
+    upload_store.remove_file(request.filename)
     return {"status": "ok"}
 
 

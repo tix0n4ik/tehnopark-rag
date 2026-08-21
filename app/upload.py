@@ -1,8 +1,8 @@
-"""Ad-hoc RAG over a user-uploaded text file.
+"""Ad-hoc RAG over user-uploaded text files.
 
-Single-user local demo, not a multi-tenant service: there's one active
-upload at a time, held in memory (module-level state), separate from the
-persistent Chroma DB used for the fixed corpora.
+Single-user local demo, not a multi-tenant service: all active uploads are
+held in memory (module-level state) in one shared collection, separate from
+the persistent Chroma DB used for the fixed corpora.
 """
 
 import chromadb
@@ -10,13 +10,22 @@ import chromadb
 from app.chunk import chunk_article
 from app.index import get_model
 
-_state: dict = {"client": None, "collection": None, "filename": None}
+COLLECTION_NAME = "uploaded_docs"
+
+_state: dict = {"collection": None, "chunk_counts": {}}
 
 # chromadb.EphemeralClient() caches its underlying in-memory system by settings
 # (SharedSystemClient), so calling it again does NOT give a fresh store - it
-# reuses the same one. Create the client once and replace the collection
-# in-place on each upload instead of creating a "new" client per upload.
+# reuses the same one. Create the client once at module load instead.
 _client = chromadb.EphemeralClient()
+
+
+def _get_collection():
+    if _state["collection"] is None:
+        if COLLECTION_NAME in [c.name for c in _client.list_collections()]:
+            _client.delete_collection(COLLECTION_NAME)
+        _state["collection"] = _client.create_collection(COLLECTION_NAME)
+    return _state["collection"]
 
 
 def ingest_text(filename: str, text: str) -> int:
@@ -27,32 +36,49 @@ def ingest_text(filename: str, text: str) -> int:
     model = get_model()
     embeddings = model.encode(pieces).tolist()
 
-    if "uploaded_doc" in [c.name for c in _client.list_collections()]:
-        _client.delete_collection("uploaded_doc")
-    collection = _client.create_collection("uploaded_doc")
+    collection = _get_collection()
+    if filename in _state["chunk_counts"]:
+        _remove_from_collection(collection, filename)
+
     collection.add(
-        ids=[f"chunk-{i}" for i in range(len(pieces))],
+        ids=[f"{filename}::{i}" for i in range(len(pieces))],
         documents=pieces,
         embeddings=embeddings,
-        metadatas=[{"chunk_index": i} for i in range(len(pieces))],
+        metadatas=[{"filename": filename, "chunk_index": i} for i in range(len(pieces))],
     )
 
-    _state["collection"] = collection
-    _state["filename"] = filename
+    _state["chunk_counts"][filename] = len(pieces)
     return len(pieces)
 
 
+def _remove_from_collection(collection, filename: str) -> None:
+    existing = collection.get(where={"filename": filename})
+    if existing["ids"]:
+        collection.delete(ids=existing["ids"])
+
+
+def remove_file(filename: str) -> None:
+    if filename not in _state["chunk_counts"]:
+        return
+    _remove_from_collection(_state["collection"], filename)
+    del _state["chunk_counts"][filename]
+    if not _state["chunk_counts"]:
+        clear()
+
+
 def is_active() -> bool:
-    return _state["collection"] is not None
+    return bool(_state["chunk_counts"])
 
 
-def filename() -> str | None:
-    return _state["filename"]
+def filenames() -> list[str]:
+    return list(_state["chunk_counts"])
 
 
 def clear() -> None:
+    if _state["collection"] is not None:
+        _client.delete_collection(COLLECTION_NAME)
     _state["collection"] = None
-    _state["filename"] = None
+    _state["chunk_counts"] = {}
 
 
 def retrieve(query: str, top_k: int = 5) -> list[dict]:
@@ -61,6 +87,8 @@ def retrieve(query: str, top_k: int = 5) -> list[dict]:
     results = _state["collection"].query(query_embeddings=query_embedding, n_results=top_k)
 
     hits = []
-    for doc, distance in zip(results["documents"][0], results["distances"][0]):
-        hits.append({"text": doc, "article": filename(), "distance": distance})
+    for doc, meta, distance in zip(
+        results["documents"][0], results["metadatas"][0], results["distances"][0]
+    ):
+        hits.append({"text": doc, "article": meta["filename"], "distance": distance})
     return hits

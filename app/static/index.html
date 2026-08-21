@@ -76,6 +76,8 @@
   #attachment {
     display: flex;
     justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px;
     margin-bottom: 16px;
     min-height: 34px;
   }
@@ -163,43 +165,15 @@
   }
 
   // Single source of truth for the attachment area: every state change fully
-  // rebuilds this one element from scratch instead of toggling several
+  // rebuilds this one element from scratch (attach button + one chip per
+  // uploaded file + an optional in-progress chip) instead of toggling several
   // elements' hidden/class state independently, which is easy to get out of
   // sync (they did, repeatedly, in an earlier version of this file).
-  function renderAttachment(state) {
+  let currentFiles = [];
+  let loadingFilename = null;
+
+  function renderAttachment() {
     attachmentEl.innerHTML = '';
-
-    if (state.kind === 'file') {
-      const chip = document.createElement('div');
-      chip.className = 'file-chip';
-
-      const icon = document.createElement('span');
-      icon.textContent = '📄';
-      chip.appendChild(icon);
-
-      const name = document.createElement('span');
-      name.className = 'file-chip-name';
-      name.textContent = state.filename;
-      chip.appendChild(name);
-
-      const removeBtn = document.createElement('button');
-      removeBtn.type = 'button';
-      removeBtn.textContent = '×';
-      removeBtn.setAttribute('aria-label', 'Убрать файл');
-      removeBtn.addEventListener('click', doReset);
-      chip.appendChild(removeBtn);
-
-      attachmentEl.appendChild(chip);
-      return;
-    }
-
-    if (state.kind === 'loading') {
-      const span = document.createElement('span');
-      span.className = 'file-chip';
-      span.textContent = 'Загружаю «' + state.filename + '»...';
-      attachmentEl.appendChild(span);
-      return;
-    }
 
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -207,20 +181,51 @@
     btn.textContent = '📎 Прикрепить файл';
     btn.addEventListener('click', () => fileInput.click());
     attachmentEl.appendChild(btn);
+
+    for (const name of currentFiles) {
+      const chip = document.createElement('div');
+      chip.className = 'file-chip';
+
+      const icon = document.createElement('span');
+      icon.textContent = '📄';
+      chip.appendChild(icon);
+
+      const label = document.createElement('span');
+      label.className = 'file-chip-name';
+      label.textContent = name;
+      chip.appendChild(label);
+
+      const removeBtn = document.createElement('button');
+      removeBtn.type = 'button';
+      removeBtn.textContent = '×';
+      removeBtn.setAttribute('aria-label', 'Убрать файл');
+      removeBtn.addEventListener('click', () => doRemove(name));
+      chip.appendChild(removeBtn);
+
+      attachmentEl.appendChild(chip);
+    }
+
+    if (loadingFilename) {
+      const span = document.createElement('span');
+      span.className = 'file-chip';
+      span.textContent = 'Загружаю «' + loadingFilename + '»...';
+      attachmentEl.appendChild(span);
+    }
   }
 
   async function loadStatus() {
     const resp = await fetch('/status');
     const data = await resp.json();
-    if (data.mode === 'upload' && data.topic) {
-      renderAttachment({ kind: 'file', filename: data.topic });
-    } else {
-      renderAttachment({ kind: 'none' });
-    }
+    currentFiles = data.files || [];
+    renderAttachment();
   }
 
-  async function doReset() {
-    await fetch('/reset', { method: 'POST' });
+  async function doRemove(name) {
+    await fetch('/remove', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: name }),
+    });
     await loadStatus();
   }
 
@@ -229,7 +234,8 @@
     if (!file) return;
 
     uploadErrorEl.hidden = true;
-    renderAttachment({ kind: 'loading', filename: file.name });
+    loadingFilename = file.name;
+    renderAttachment();
 
     try {
       const formData = new FormData();
@@ -241,6 +247,7 @@
       uploadErrorEl.textContent = 'Ошибка загрузки: ' + err.message;
       uploadErrorEl.hidden = false;
     } finally {
+      loadingFilename = null;
       fileInput.value = '';
       await loadStatus();
     }
