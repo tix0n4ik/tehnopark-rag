@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<title>Tehnopark RAG — ассистент</title>
+<title>Ассистент</title>
 <style>
   html, body { height: 100%; }
   body {
@@ -17,7 +17,8 @@
   .container { max-width: 720px; width: 100%; }
   h1 { font-size: 1.4rem; margin-bottom: 6px; }
   p.sub { color: #666; margin-top: 0; margin-bottom: 32px; }
-  form { display: flex; gap: 8px; margin: 28px 0; }
+
+  form { display: flex; gap: 8px; margin-top: 16px; }
   input {
     flex: 1;
     padding: 10px 12px;
@@ -35,21 +36,42 @@
     cursor: pointer;
   }
   button:disabled { background: #999; cursor: default; }
-  #answer {
-    white-space: pre-wrap;
+
+  .chat {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-height: 50vh;
+    overflow-y: auto;
+    padding: 4px 2px;
+  }
+  .msg {
+    max-width: 85%;
+    padding: 10px 14px;
+    border-radius: 14px;
     line-height: 1.5;
-    padding: 16px;
+    white-space: pre-wrap;
+  }
+  .msg.user {
+    align-self: flex-end;
+    background: #1a1a1a;
+    color: #fff;
+    border-bottom-right-radius: 4px;
+  }
+  .msg.assistant {
+    align-self: flex-start;
     background: #f5f5f5;
-    border-radius: 8px;
-    min-height: 40px;
+    color: #1a1a1a;
+    border-bottom-left-radius: 4px;
   }
-  #sources {
-    margin-top: 12px;
-    font-size: 0.9rem;
-    color: #555;
+  .msg.assistant.error { background: #fdecea; color: #b00020; }
+  .msg.pending { color: #888; }
+  .msg .sources {
+    margin-top: 8px;
+    font-size: 0.78rem;
+    color: #666;
   }
-  #sources ul { margin: 4px 0 0; padding-left: 20px; }
-  .error { color: #b00020; }
+  .msg .sources ul { margin: 2px 0 0; padding-left: 16px; }
 
   .attachment-row {
     display: flex;
@@ -57,6 +79,7 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+    margin-bottom: 16px;
   }
   .attach-btn {
     background: #fff;
@@ -94,12 +117,19 @@
     padding: 0 2px;
     flex-shrink: 0;
   }
-  </style>
+  #upload-error {
+    text-align: center;
+    color: #b00020;
+    font-size: 0.85rem;
+    margin-top: -8px;
+    margin-bottom: 16px;
+  }
+</style>
 </head>
 <body>
 <div class="container">
-  <h1>Ассистент по базе статей</h1>
-  <p class="sub">Отвечает только на основе найденных фрагментов (RAG), без домыслов.</p>
+  <h1>Ассистент</h1>
+  <p class="sub">Отвечает на основе файлов</p>
 
   <div class="attachment-row">
     <button id="upload-btn" type="button" class="attach-btn">📎 Прикрепить файл</button>
@@ -110,28 +140,41 @@
     </div>
     <input id="file-input" type="file" accept=".txt,.md" hidden>
   </div>
+  <div id="upload-error" hidden></div>
+
+  <div id="chat" class="chat"></div>
 
   <form id="ask-form">
     <input id="question" type="text" placeholder="Например: что такое переобучение модели?" autofocus>
     <button id="submit-btn" type="submit">Спросить</button>
   </form>
-
-  <div id="answer">Задайте вопрос выше.</div>
-  <div id="sources"></div>
 </div>
 
 <script>
   const form = document.getElementById('ask-form');
   const input = document.getElementById('question');
   const btn = document.getElementById('submit-btn');
-  const answerEl = document.getElementById('answer');
-  const sourcesEl = document.getElementById('sources');
+  const chatEl = document.getElementById('chat');
 
   const fileInput = document.getElementById('file-input');
   const uploadBtn = document.getElementById('upload-btn');
   const fileChip = document.getElementById('file-chip');
   const fileChipName = document.getElementById('file-chip-name');
   const fileChipRemove = document.getElementById('file-chip-remove');
+  const uploadErrorEl = document.getElementById('upload-error');
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function addMessage(role, text) {
+    const div = document.createElement('div');
+    div.className = 'msg ' + role;
+    div.textContent = text;
+    chatEl.appendChild(div);
+    chatEl.scrollTop = chatEl.scrollHeight;
+    return div;
+  }
 
   function showChip(name, indexing) {
     fileChipName.textContent = name;
@@ -162,6 +205,7 @@
     const file = fileInput.files[0];
     if (!file) return;
 
+    uploadErrorEl.hidden = true;
     showChip(file.name, true);
     try {
       const formData = new FormData();
@@ -169,12 +213,10 @@
       const resp = await fetch('/upload', { method: 'POST', body: formData });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
-      answerEl.textContent = `Файл «${data.filename}» загружен. Теперь можно задавать вопросы по нему.`;
-      sourcesEl.innerHTML = '';
     } catch (err) {
       hideChip();
-      answerEl.textContent = 'Ошибка загрузки: ' + err.message;
-      answerEl.classList.add('error');
+      uploadErrorEl.textContent = 'Ошибка загрузки: ' + err.message;
+      uploadErrorEl.hidden = false;
     } finally {
       fileInput.value = '';
       await refreshStatus();
@@ -183,9 +225,6 @@
 
   fileChipRemove.addEventListener('click', async () => {
     await fetch('/reset', { method: 'POST' });
-    answerEl.textContent = 'Задайте вопрос выше.';
-    answerEl.classList.remove('error');
-    sourcesEl.innerHTML = '';
     await refreshStatus();
   });
 
@@ -196,10 +235,10 @@
     const question = input.value.trim();
     if (!question) return;
 
+    addMessage('user', question);
+    input.value = '';
     btn.disabled = true;
-    answerEl.textContent = 'Думаю...';
-    answerEl.classList.remove('error');
-    sourcesEl.innerHTML = '';
+    const pending = addMessage('assistant pending', 'Думаю...');
 
     try {
       const resp = await fetch('/ask', {
@@ -213,17 +252,24 @@
         throw new Error(data.detail || `HTTP ${resp.status}`);
       }
 
-      answerEl.textContent = data.answer;
+      pending.classList.remove('pending');
+      pending.textContent = data.answer;
+
       if (data.sources && data.sources.length) {
         const unique = [...new Set(data.sources)];
-        sourcesEl.innerHTML = '<strong>Источники:</strong><ul>' +
-          unique.map(s => `<li>${s}</li>`).join('') + '</ul>';
+        const srcDiv = document.createElement('div');
+        srcDiv.className = 'sources';
+        srcDiv.innerHTML = '<strong>Источники:</strong><ul>' +
+          unique.map(s => `<li>${escapeHtml(s)}</li>`).join('') + '</ul>';
+        pending.appendChild(srcDiv);
       }
     } catch (err) {
-      answerEl.textContent = 'Ошибка: ' + err.message;
-      answerEl.classList.add('error');
+      pending.classList.remove('pending');
+      pending.classList.add('error');
+      pending.textContent = 'Ошибка: ' + err.message;
     } finally {
       btn.disabled = false;
+      chatEl.scrollTop = chatEl.scrollHeight;
     }
   });
 </script>
