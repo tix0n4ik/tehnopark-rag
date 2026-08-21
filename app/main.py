@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -11,6 +11,16 @@ from app.generate import ask as run_ask
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
 
 app = FastAPI(title="Tehnopark RAG")
+
+
+@app.middleware("http")
+async def no_cache(request: Request, call_next):
+    """Local dev tool, not a production site: browser caching of the widget's
+    HTML/JS has repeatedly caused stale-page confusion after edits (users
+    seeing an old version even after a normal refresh). Disable it outright."""
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/health")
