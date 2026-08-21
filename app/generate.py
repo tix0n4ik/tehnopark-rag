@@ -14,16 +14,18 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 TOPIC_NAME = corpus.get()["topic_name"]
 
-RAG_PROMPT_TEMPLATE = """Ты — ассистент, отвечающий на вопросы по теме "{topic}" на основе предоставленных фрагментов статей.
+
+def build_prompt(topic: str, context: str, question: str) -> str:
+    return f"""Ты — ассистент, отвечающий на вопросы по теме "{topic}" на основе предоставленных фрагментов текста.
 
 Отвечай ТОЛЬКО на основе текста ниже. Если в тексте нет ответа на вопрос — так и скажи, не придумывай.
 
 Контекст:
-{{context}}
+{context}
 
-Вопрос: {{question}}
+Вопрос: {question}
 
-Ответ:""".format(topic=TOPIC_NAME)
+Ответ:"""
 
 
 MAX_RETRIES = 4
@@ -86,7 +88,7 @@ def ask(question: str, top_k: int = 5) -> dict:
     """Full RAG pipeline: retrieve relevant chunks, then generate a grounded answer."""
     hits = retrieve(question, top_k=top_k)
     context = "\n\n".join(f"[{h['article']}]\n{h['text']}" for h in hits)
-    prompt = RAG_PROMPT_TEMPLATE.format(context=context, question=question)
+    prompt = build_prompt(TOPIC_NAME, context, question)
     answer = call_llm(prompt)
     return {"question": question, "answer": answer, "sources": hits}
 

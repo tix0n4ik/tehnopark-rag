@@ -3,7 +3,7 @@ import os
 import time
 
 from app import corpus
-from app.generate import RAG_PROMPT_TEMPLATE, call_llm, generate_baseline
+from app.generate import TOPIC_NAME, build_prompt, call_llm, generate_baseline
 from app.index import retrieve
 
 _paths = corpus.get()
@@ -43,7 +43,7 @@ def run_eval() -> list[dict]:
         hit = recall_at_k(q["expected_article"], hits)
 
         context = "\n\n".join(f"[{h['article']}]\n{h['text']}" for h in hits)
-        rag_prompt = RAG_PROMPT_TEMPLATE.format(context=context, question=q["question"])
+        rag_prompt = build_prompt(TOPIC_NAME, context, q["question"])
         rag_answer = call_llm(rag_prompt)
         time.sleep(REQUEST_DELAY_SECONDS)
 
