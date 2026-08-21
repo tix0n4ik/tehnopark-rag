@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import upload as upload_store
-from app.generate import build_prompt, call_llm
+from app.generate import OPENROUTER_MODEL, build_prompt, call_llm
 from app.generate import ask as run_ask
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
@@ -91,13 +91,14 @@ async def upload_file(file: UploadFile) -> UploadResponse:
 class StatusResponse(BaseModel):
     mode: str
     files: list[str]
+    model: str
 
 
 @app.get("/status", response_model=StatusResponse)
 def status() -> StatusResponse:
     if upload_store.is_active():
-        return StatusResponse(mode="upload", files=upload_store.filenames())
-    return StatusResponse(mode="corpus", files=[])
+        return StatusResponse(mode="upload", files=upload_store.filenames(), model=OPENROUTER_MODEL)
+    return StatusResponse(mode="corpus", files=[], model=OPENROUTER_MODEL)
 
 
 @app.post("/reset")

@@ -16,7 +16,8 @@
   }
   .container { max-width: 720px; width: 100%; }
   h1 { font-size: 1.4rem; margin-bottom: 6px; }
-  p.sub { color: #666; margin-top: 0; margin-bottom: 32px; }
+  p.sub { color: #666; margin-top: 0; margin-bottom: 6px; }
+  .model-label { color: #999; font-size: 0.78rem; margin-top: 0; margin-bottom: 26px; }
 
   form { display: flex; gap: 8px; margin-top: 16px; }
   input {
@@ -128,6 +129,7 @@
 <div class="container">
   <h1>Ассистент по знаниям</h1>
   <p class="sub">Отвечает на основе базы знаний или вашего файла — только по фактам источника, без домыслов</p>
+  <p id="model-label" class="model-label"></p>
 
   <div id="attachment"></div>
   <div id="upload-error" hidden></div>
@@ -150,6 +152,7 @@
   const fileInput = document.getElementById('file-input');
   const attachmentEl = document.getElementById('attachment');
   const uploadErrorEl = document.getElementById('upload-error');
+  const modelLabelEl = document.getElementById('model-label');
 
   function escapeHtml(s) {
     return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -217,6 +220,7 @@
     const resp = await fetch('/status');
     const data = await resp.json();
     currentFiles = data.files || [];
+    if (data.model) modelLabelEl.textContent = 'Модель: ' + data.model;
     renderAttachment();
   }
 
