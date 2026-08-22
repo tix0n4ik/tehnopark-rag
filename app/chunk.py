@@ -1,4 +1,5 @@
 import json
+import re
 
 from app import corpus
 
@@ -10,9 +11,22 @@ CHUNKS_FILE = _paths["chunks_file"]
 MAX_WORDS = 350
 OVERLAP_WORDS = 60
 
+# Wikipedia's plaintext extract API (explaintext=1) keeps "== Section =="
+# headers as literal text instead of real markup. They carry no content and
+# were leaking verbatim into LLM answers when a chunk happened to contain one.
+WIKI_HEADER_RE = re.compile(r"=+\s*[^=\n]{1,80}?\s*=+")
+
+
+def strip_wiki_headers(text: str) -> str:
+    return WIKI_HEADER_RE.sub(" ", text)
+
 
 def split_paragraphs(text: str) -> list[str]:
-    return [p.strip() for p in text.split("\n") if p.strip()]
+    return [
+        cleaned
+        for p in text.split("\n")
+        if (cleaned := strip_wiki_headers(p).strip())
+    ]
 
 
 def chunk_article(text: str, max_words: int = MAX_WORDS, overlap_words: int = OVERLAP_WORDS) -> list[str]:

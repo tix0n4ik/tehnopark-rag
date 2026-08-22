@@ -5,6 +5,7 @@ import requests
 from dotenv import load_dotenv
 
 from app import corpus
+from app.chunk import strip_wiki_headers
 from app.index import retrieve
 
 load_dotenv()
@@ -104,7 +105,7 @@ def generate_baseline(question: str) -> str:
 def ask(question: str, top_k: int = 5) -> dict:
     """Full RAG pipeline: retrieve relevant chunks, then generate a grounded answer."""
     hits = retrieve(question, top_k=top_k)
-    context = "\n\n".join(f"[{h['article']}]\n{h['text']}" for h in hits)
+    context = "\n\n".join(f"[{h['article']}]\n{strip_wiki_headers(h['text'])}" for h in hits)
     prompt = build_prompt(TOPIC_NAME, context, question)
     raw = call_llm(prompt)
     answer, sources = split_answer_and_sources(raw, [h["article"] for h in hits])

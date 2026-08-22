@@ -5,6 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import upload as upload_store
+from app.chunk import strip_wiki_headers
 from app.generate import OPENROUTER_MODEL, build_prompt, call_llm, split_answer_and_sources
 from app.generate import ask as run_ask
 
@@ -45,7 +46,7 @@ def ask(request: AskRequest) -> AskResponse:
     try:
         if upload_store.is_active():
             hits = upload_store.retrieve(request.question)
-            context = "\n\n".join(f"[{h['article']}]\n{h['text']}" for h in hits)
+            context = "\n\n".join(f"[{h['article']}]\n{strip_wiki_headers(h['text'])}" for h in hits)
             names = ", ".join(f"«{f}»" for f in upload_store.filenames())
             topic = f"загруженные файлы: {names}"
             prompt = build_prompt(topic, context, request.question)
