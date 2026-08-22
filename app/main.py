@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from app import upload as upload_store
-from app.generate import OPENROUTER_MODEL, build_prompt, call_llm
+from app.generate import OPENROUTER_MODEL, build_prompt, call_llm, split_answer_and_sources
 from app.generate import ask as run_ask
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
@@ -49,12 +49,12 @@ def ask(request: AskRequest) -> AskResponse:
             names = ", ".join(f"«{f}»" for f in upload_store.filenames())
             topic = f"загруженные файлы: {names}"
             prompt = build_prompt(topic, context, request.question)
-            answer = call_llm(prompt)
-            sources = [h["article"] for h in hits]
+            raw = call_llm(prompt)
+            answer, sources = split_answer_and_sources(raw, [h["article"] for h in hits])
         else:
             result = run_ask(request.question)
             answer = result["answer"]
-            sources = [s["article"] for s in result["sources"]]
+            sources = result["sources"]
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"LLM request failed: {exc}") from exc
 

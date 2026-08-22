@@ -15,17 +15,34 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 TOPIC_NAME = corpus.get()["topic_name"]
 
 
+CITATION_MARKER = "ИСПОЛЬЗОВАНО:"
+
+
 def build_prompt(topic: str, context: str, question: str) -> str:
     return f"""Ты — ассистент, отвечающий на вопросы по теме "{topic}".
 
 Отвечай ТОЛЬКО на основе текста ниже, не придумывай факты. Если ответа там нет — коротко скажи, что в источниках/файлах об этом ничего нет. Не используй слова "фрагмент" и "контекст" — говори "источники" или "файлы".
 
-Текст:
+Текст (каждый кусок отмечен названием источника в квадратных скобках):
 {context}
 
 Вопрос: {question}
 
+Сначала дай ответ. Затем, с новой строки, напиши "{CITATION_MARKER}" и перечисли через запятую только те названия источников (из квадратных скобок выше), на которых реально основан ответ. Если ответа не нашлось, напиши "{CITATION_MARKER} нет".
+
 Ответ:"""
+
+
+def split_answer_and_sources(raw: str, available: list[str]) -> tuple[str, list[str]]:
+    """Strip the trailing citation line from the LLM reply and use it to filter
+    `available` (all retrieved articles) down to the ones actually cited, so the
+    UI doesn't show every retrieved file as a "source" regardless of use."""
+    if CITATION_MARKER not in raw:
+        return raw.strip(), available
+
+    answer, _, cited_part = raw.rpartition(CITATION_MARKER)
+    cited = [article for article in dict.fromkeys(available) if article in cited_part]
+    return answer.strip(), cited
 
 
 MAX_RETRIES = 4
@@ -89,8 +106,9 @@ def ask(question: str, top_k: int = 5) -> dict:
     hits = retrieve(question, top_k=top_k)
     context = "\n\n".join(f"[{h['article']}]\n{h['text']}" for h in hits)
     prompt = build_prompt(TOPIC_NAME, context, question)
-    answer = call_llm(prompt)
-    return {"question": question, "answer": answer, "sources": hits}
+    raw = call_llm(prompt)
+    answer, sources = split_answer_and_sources(raw, [h["article"] for h in hits])
+    return {"question": question, "answer": answer, "sources": sources}
 
 
 if __name__ == "__main__":
@@ -99,4 +117,4 @@ if __name__ == "__main__":
     question = " ".join(sys.argv[1:]) or "Что такое переобучение модели?"
     result = ask(question)
     print("ANSWER:", result["answer"])
-    print("\nSOURCES:", [s["article"] for s in result["sources"]])
+    print("\nSOURCES:", result["sources"])
