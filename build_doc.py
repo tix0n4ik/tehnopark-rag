@@ -22,7 +22,7 @@ from docx.shared import Cm, Pt
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "заметки" / "текст-работы.md"
-SCREENS_DIR = ROOT / "сборка"          # сюда класть скриншоты: сборка/screens/a1_swagger.png ...
+SCREENS_DIR = ROOT / "сборка"          # сюда класть скриншоты: сборка/widget_corpus.png, сборка/widget_upload.png
 OUT = ROOT / "сборка" / "Проект-RAG.docx"
 
 TITLE = "ИНТЕЛЛЕКТУАЛЬНЫЙ ВЕБ-СЕРВИС С RAG-АССИСТЕНТОМ НА БАЗЕ LLM API"
@@ -177,9 +177,11 @@ def figure(doc, img_path: Path, caption: str):
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.first_line_indent = Cm(0)
     p.paragraph_format.space_before = Pt(6)
+    p.paragraph_format.keep_with_next = True
+    p.paragraph_format.keep_together = True
     if img_path.exists():
         run = p.add_run()
-        run.add_picture(str(img_path), width=Cm(16))
+        run.add_picture(str(img_path), width=Cm(15))
     else:
         r = p.add_run(f"[ здесь скриншот: {img_path.name} — файл ещё не добавлен ]")
         r.italic = True
@@ -187,6 +189,7 @@ def figure(doc, img_path: Path, caption: str):
     cap.alignment = WD_ALIGN_PARAGRAPH.CENTER
     cap.paragraph_format.first_line_indent = Cm(0)
     cap.paragraph_format.space_after = Pt(12)
+    cap.paragraph_format.keep_together = True
     cr = cap.add_run(caption.replace("`", "").replace("**", ""))
     cr.font.size = Pt(12)
 
