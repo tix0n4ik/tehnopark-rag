@@ -223,12 +223,8 @@ def title_page(doc):
         r = p.add_run(text); r.bold = bold; r.font.size = Pt(size)
         return p
 
-    line("МИНИСТЕРСТВО ОБРАЗОВАНИЯ РЕСПУБЛИКИ БЕЛАРУСЬ", after=18)
-    line("«ПОЛНОЕ НАЗВАНИЕ УЧРЕЖДЕНИЯ ОБРАЗОВАНИЯ»", after=30)
-    line("Образовательное направление «Информационные и коммуникационные технологии»", after=6)
-    line("Программа «Интеллектуальная веб-разработка»", bold=False, after=48)
-    line("Исследовательский проект", bold=False, after=10)
-    line(f"«{TITLE}»", after=60)
+    line("Исследовательский проект", bold=False, after=10, before=120)
+    line(f"«{TITLE}»", after=90)
 
     right = doc.add_paragraph()
     right.alignment = WD_ALIGN_PARAGRAPH.RIGHT
