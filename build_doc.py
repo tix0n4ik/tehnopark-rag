@@ -149,9 +149,9 @@ def para(doc, text="", *, align=WD_ALIGN_PARAGRAPH.JUSTIFY, indent=Cm(1.25),
 
 
 def heading(doc, text, *, new_page=True):
-    if new_page:
-        doc.add_page_break()
     p = doc.add_paragraph(text.upper(), style="Heading 1")
+    if new_page:
+        p.paragraph_format.page_break_before = True
     return p
 
 
@@ -169,7 +169,7 @@ def code_block(doc, lines):
     p.paragraph_format.space_after = Pt(6)
     run = p.add_run("\n".join(lines))
     run.font.name = "Consolas"
-    run.font.size = Pt(10)
+    run.font.size = Pt(9)
 
 
 def figure(doc, img_path: Path, caption: str):
@@ -214,21 +214,23 @@ def title_page(doc):
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p.paragraph_format.first_line_indent = Cm(0)
+        p.paragraph_format.line_spacing = 1.15
         p.paragraph_format.space_after = Pt(after)
         p.paragraph_format.space_before = Pt(before)
         r = p.add_run(text); r.bold = bold; r.font.size = Pt(size)
         return p
 
-    line("МИНИСТЕРСТВО ОБРАЗОВАНИЯ РЕСПУБЛИКИ БЕЛАРУСЬ", after=24)
-    line("«ПОЛНОЕ НАЗВАНИЕ УЧРЕЖДЕНИЯ ОБРАЗОВАНИЯ»", after=36)
+    line("МИНИСТЕРСТВО ОБРАЗОВАНИЯ РЕСПУБЛИКИ БЕЛАРУСЬ", after=18)
+    line("«ПОЛНОЕ НАЗВАНИЕ УЧРЕЖДЕНИЯ ОБРАЗОВАНИЯ»", after=30)
     line("Образовательное направление «Информационные и коммуникационные технологии»", after=6)
-    line("Программа «Интеллектуальная веб-разработка»", bold=False, after=60)
-    line("Исследовательский проект", bold=False, after=12)
-    line(f"«{TITLE}»", after=90)
+    line("Программа «Интеллектуальная веб-разработка»", bold=False, after=48)
+    line("Исследовательский проект", bold=False, after=10)
+    line(f"«{TITLE}»", after=60)
 
     right = doc.add_paragraph()
     right.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     right.paragraph_format.first_line_indent = Cm(0)
+    right.paragraph_format.line_spacing = 1.15
     for txt, bold in [
         ("Выполнил:", False),
         ("ФАМИЛИЯ ИМЯ ОТЧЕСТВО,", True),
@@ -244,14 +246,14 @@ def title_page(doc):
     tail = doc.add_paragraph()
     tail.alignment = WD_ALIGN_PARAGRAPH.CENTER
     tail.paragraph_format.first_line_indent = Cm(0)
-    tail.paragraph_format.space_before = Pt(120)
+    tail.paragraph_format.space_before = Pt(72)
     tail.add_run("Минск, 2026").font.size = Pt(14)
 
 
 def toc_page(doc):
-    doc.add_page_break()
-    para(doc, "СОДЕРЖАНИЕ", align=WD_ALIGN_PARAGRAPH.CENTER, indent=Cm(0),
-         bold=True, space_after=12)
+    p = para(doc, "СОДЕРЖАНИЕ", align=WD_ALIGN_PARAGRAPH.CENTER, indent=Cm(0),
+             bold=True, space_after=12)
+    p.paragraph_format.page_break_before = True
     p = doc.add_paragraph()
     p.paragraph_format.first_line_indent = Cm(0)
     add_field(p, 'TOC \\o "1-1" \\h \\z \\u')
@@ -278,7 +280,6 @@ def footer_page_numbers(section):
 def parse_and_render(doc, text):
     lines = text.splitlines()
     i = 0
-    first_section = True
     table_idx = 0
     in_comment = False
 
@@ -310,8 +311,7 @@ def parse_and_render(doc, text):
             m = re.match(r"Глава\s+(\d+)\.\s*(.+)", name)
             if m:
                 name = f"ГЛАВА {m.group(1)}. {m.group(2)}"
-            heading(doc, name, new_page=not first_section)
-            first_section = False
+            heading(doc, name)
             i += 1
             continue
 
@@ -396,9 +396,9 @@ def parse_and_render(doc, text):
                 i += 1
             for item in buf:
                 p = doc.add_paragraph()
-                p.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
-                p.paragraph_format.first_line_indent = Cm(0)
-                p.paragraph_format.left_indent = Cm(0.75)
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                p.paragraph_format.left_indent = Cm(1.0)
+                p.paragraph_format.first_line_indent = Cm(-1.0)  # висячий отступ: номер у поля
                 p.paragraph_format.space_after = Pt(4)
                 add_runs(p, item)
             continue
