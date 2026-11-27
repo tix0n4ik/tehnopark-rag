@@ -10,7 +10,7 @@ from app.index import retrieve
 
 load_dotenv()
 
-OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3-super-120b-a12b:free")
+OPENROUTER_MODEL = os.environ.get("OPENROUTER_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
 TOPIC_NAME = corpus.get()["topic_name"]
