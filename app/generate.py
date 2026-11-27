@@ -80,7 +80,14 @@ def call_llm(prompt: str) -> str:
             print(f"  OpenRouter {resp.status_code}, retrying in {wait}s (attempt {attempt}/{MAX_RETRIES})...")
             time.sleep(wait)
             continue
-        resp.raise_for_status()
+        if not resp.ok:
+            # raise_for_status() only says "404 Not Found for url"; the real
+            # reason (e.g. "model is unavailable for free") is in the body.
+            try:
+                reason = resp.json()["error"]["message"]
+            except (ValueError, KeyError, TypeError):
+                reason = resp.text[:300]
+            raise RuntimeError(f"OpenRouter {resp.status_code} (model {OPENROUTER_MODEL}): {reason}")
         data = resp.json()
 
         # OpenRouter sometimes returns HTTP 200 with an {"error": ...} body
