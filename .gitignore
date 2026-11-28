@@ -6,3 +6,5 @@ __pycache__/
 chroma_db/
 *.egg-info/
 .DS_Store
+node_modules/
+rag-js/index/
