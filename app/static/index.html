@@ -167,6 +167,19 @@
     return div;
   }
 
+  function renderAnswer(container, text) {
+    container.replaceChildren();
+    let offset = 0;
+    for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+      container.append(text.slice(offset, match.index));
+      const element = document.createElement(match[1] === undefined ? 'strong' : 'code');
+      element.textContent = match[1] ?? match[2];
+      container.append(element);
+      offset = match.index + match[0].length;
+    }
+    container.append(text.slice(offset));
+  }
+
   // Single source of truth for the attachment area: every state change fully
   // rebuilds this one element from scratch (attach button + one chip per
   // uploaded file + an optional in-progress chip) instead of toggling several
@@ -294,7 +307,7 @@
       }
 
       pending.classList.remove('pending');
-      pending.textContent = data.answer;
+      renderAnswer(pending, data.answer);
       if (revision === sourceRevision) {
         history = [...history, {
           question: question.slice(0, 1000),
