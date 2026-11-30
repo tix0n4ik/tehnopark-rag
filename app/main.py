@@ -5,7 +5,7 @@ from pathlib import Path
 import requests
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
 RAG_URL = f"http://127.0.0.1:{int(os.environ.get('RAG_PORT', '3001'))}"
@@ -55,8 +55,14 @@ def health() -> dict[str, str]:
     return request_rag("GET", "/health")
 
 
+class ChatTurn(BaseModel):
+    question: str = Field(max_length=1000)
+    answer: str = Field(max_length=2000)
+
+
 class AskRequest(BaseModel):
     question: str
+    history: list[ChatTurn] = Field(default_factory=list, max_length=4)
 
 
 class AskResponse(BaseModel):
@@ -69,7 +75,7 @@ def ask(request: AskRequest) -> AskResponse:
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="question must not be empty")
 
-    return AskResponse(**request_rag("POST", "/ask", {"question": request.question}, timeout=480))
+    return AskResponse(**request_rag("POST", "/ask", request.model_dump(), timeout=480))
 
 
 class UploadResponse(BaseModel):

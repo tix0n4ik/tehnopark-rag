@@ -10,7 +10,11 @@ const MAX_RETRIES = 4;
 const RETRYABLE = new Set([429, 500, 502, 503]);
 const TIMEOUT_MS = 90_000;
 
-export function buildPrompt(topic, context, question) {
+export function buildPrompt(topic, context, question, history = []) {
+  const conversation = history.length
+    ? `Предыдущие реплики (помогают понять уточнение; факты бери из источников выше):\n${JSON.stringify(history)}\n\n`
+    : '';
+
   return `Ты — ассистент, отвечающий на вопросы по теме "${topic}".
 
 Отвечай ТОЛЬКО на основе текста ниже, не придумывай факты. Если ответа там нет — коротко скажи, что в источниках/файлах об этом ничего нет. Не используй слова "фрагмент" и "контекст" — говори "источники" или "файлы".
@@ -18,7 +22,7 @@ export function buildPrompt(topic, context, question) {
 Текст (номер источника указан в квадратных скобках):
 ${context}
 
-Вопрос: ${question}
+${conversation}Вопрос: ${question}
 
 Сначала дай ответ. Затем, с новой строки, напиши "${CITATION_MARKER}" и перечисли через запятую только номера источников, на которых основан ответ. Пиши числа без скобок и названий, например: "${CITATION_MARKER} 1, 2". Если ответа не нашлось, напиши "${CITATION_MARKER} нет".
 

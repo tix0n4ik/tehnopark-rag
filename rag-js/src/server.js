@@ -29,16 +29,27 @@ const uploads = new VectorStore();
 
 class BadRequest extends Error {}
 
-async function answer(question) {
+async function answer(question, history) {
   const fromUploads = uploads.size > 0;
   const store = fromUploads ? uploads : knowledgeBase;
   const topic = fromUploads
     ? `загруженные файлы: ${uploads.sources().map((f) => `«${f}»`).join(', ')}`
     : corpus.topicName;
 
-  // 1) Retrieval: вопрос → вектор → top-k похожих кусков.
-  const [queryVector] = await embed([question]);
-  const hits = store.search(queryVector, TOP_K);
+  const earlierQuestions = history.map((turn) => turn.question).reverse().join(' ');
+  const queries = history.length ? [question, question + '\n' + earlierQuestions] : [question];
+  const [currentVector, conversationVector] = await embed(queries);
+  let hits = store.search(currentVector, TOP_K);
+  if (conversationVector) {
+    const contextualHits = store.search(conversationVector, 2);
+    const seen = new Set();
+    hits = [...contextualHits, ...hits].filter(({ source, text }) => {
+      const key = JSON.stringify([source, text]);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, TOP_K);
+  }
 
   // 2) Generation: куски + вопрос → промпт → LLM.
   const sources = [...new Set(hits.map((hit) => hit.source))];
@@ -46,7 +57,7 @@ async function answer(question) {
   const context = hits
     .map(({ source, text }) => `[${sourceNumbers.get(source)}] ${source}\n${stripWikiHeaders(text)}`)
     .join('\n\n');
-  const raw = await callLLM(buildPrompt(topic, context, question));
+  const raw = await callLLM(buildPrompt(topic, context, question, history));
   return splitAnswerAndSources(raw, sources);
 }
 
@@ -64,9 +75,13 @@ app.get('/status', (req, res) => {
 });
 
 app.post('/ask', async (req, res) => {
-  const { question } = req.body ?? {};
+  const { question, history = [] } = req.body ?? {};
   if (typeof question !== 'string' || !question.trim()) throw new BadRequest('question must not be empty');
-  res.json(await answer(question.trim()));
+  if (!Array.isArray(history) || history.length > 4 || history.some((turn) =>
+    typeof turn?.question !== 'string' || turn.question.length > 1000 ||
+    typeof turn.answer !== 'string' || turn.answer.length > 2000
+  )) throw new BadRequest('invalid chat history');
+  res.json(await answer(question.trim(), history));
 });
 
 app.post('/ingest', async (req, res) => {
