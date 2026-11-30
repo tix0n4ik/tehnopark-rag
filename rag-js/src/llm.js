@@ -15,12 +15,12 @@ export function buildPrompt(topic, context, question) {
 
 Отвечай ТОЛЬКО на основе текста ниже, не придумывай факты. Если ответа там нет — коротко скажи, что в источниках/файлах об этом ничего нет. Не используй слова "фрагмент" и "контекст" — говори "источники" или "файлы".
 
-Текст (каждый кусок отмечен названием источника в квадратных скобках):
+Текст (номер источника указан в квадратных скобках):
 ${context}
 
 Вопрос: ${question}
 
-Сначала дай ответ. Затем, с новой строки, напиши "${CITATION_MARKER}" и перечисли через запятую только те названия источников (из квадратных скобок выше), на которых реально основан ответ. Если ответа не нашлось, напиши "${CITATION_MARKER} нет".
+Сначала дай ответ. Затем, с новой строки, напиши "${CITATION_MARKER}" и перечисли через запятую только номера источников, на которых основан ответ. Пиши числа без скобок и названий, например: "${CITATION_MARKER} 1, 2". Если ответа не нашлось, напиши "${CITATION_MARKER} нет".
 
 Ответ:`;
 }
@@ -30,10 +30,15 @@ ${context}
 export function splitAnswerAndSources(raw, available) {
   const idx = raw.lastIndexOf(CITATION_MARKER);
   if (idx === -1) return { answer: raw.trim(), sources: [...new Set(available)] };
-  const cited = raw.slice(idx + CITATION_MARKER.length);
+  const cited = raw.slice(idx + CITATION_MARKER.length).trim();
+  const sourceNumbers = new Set(
+    cited.split(',').map((item) => item.trim().match(/^(?:([1-9]\d*)|\[([1-9]\d*)\])\.?$/))
+      .filter(Boolean)
+      .map((match) => Number(match[1] ?? match[2])),
+  );
   return {
     answer: raw.slice(0, idx).trim(),
-    sources: [...new Set(available)].filter((s) => cited.includes(s)),
+    sources: available.filter((_, index) => sourceNumbers.has(index + 1)),
   };
 }
 

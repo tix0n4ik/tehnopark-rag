@@ -41,9 +41,13 @@ async function answer(question) {
   const hits = store.search(queryVector, TOP_K);
 
   // 2) Generation: куски + вопрос → промпт → LLM.
-  const context = hits.map((h) => `[${h.source}]\n${stripWikiHeaders(h.text)}`).join('\n\n');
+  const sources = [...new Set(hits.map((hit) => hit.source))];
+  const sourceNumbers = new Map(sources.map((source, index) => [source, index + 1]));
+  const context = hits
+    .map(({ source, text }) => `[${sourceNumbers.get(source)}] ${source}\n${stripWikiHeaders(text)}`)
+    .join('\n\n');
   const raw = await callLLM(buildPrompt(topic, context, question));
-  return splitAnswerAndSources(raw, hits.map((h) => h.source));
+  return splitAnswerAndSources(raw, sources);
 }
 
 const app = express();
