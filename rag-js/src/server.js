@@ -1,0 +1,103 @@
+// RAG-сервис на Node.js. Его вызывает FastAPI (код/app/main.py), браузер сюда
+// напрямую не ходит. Слушает только 127.0.0.1 — снаружи недоступен.
+//
+// Два хранилища:
+//  - база знаний (корпус статей) — грузится из index/<корпус>.json;
+//  - загруженные пользователем файлы — в памяти, пропадают при перезапуске
+//    (однопользовательское демо, как было в Python-версии).
+// Если загружен хотя бы один файл, вопросы идут по файлам, иначе — по базе знаний.
+
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+
+dotenv.config({ path: path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '.env'), quiet: true });
+
+const { default: express } = await import('express');
+const { chunkText, stripWikiHeaders } = await import('./chunk.js');
+const { getCorpus, CORPUS } = await import('./corpus.js');
+const { embed, warmUp } = await import('./embed.js');
+const { VectorStore } = await import('./vectorStore.js');
+const { MODEL, buildPrompt, callLLM, splitAnswerAndSources } = await import('./llm.js');
+
+const PORT = Number(process.env.RAG_PORT || 3001);
+const TOP_K = 5;
+
+const corpus = getCorpus();
+const knowledgeBase = VectorStore.load(corpus.indexFile);
+const uploads = new VectorStore();
+
+class BadRequest extends Error {}
+
+async function answer(question) {
+  const fromUploads = uploads.size > 0;
+  const store = fromUploads ? uploads : knowledgeBase;
+  const topic = fromUploads
+    ? `загруженные файлы: ${uploads.sources().map((f) => `«${f}»`).join(', ')}`
+    : corpus.topicName;
+
+  // 1) Retrieval: вопрос → вектор → top-k похожих кусков.
+  const [queryVector] = await embed([question]);
+  const hits = store.search(queryVector, TOP_K);
+
+  // 2) Generation: куски + вопрос → промпт → LLM.
+  const context = hits.map((h) => `[${h.source}]\n${stripWikiHeaders(h.text)}`).join('\n\n');
+  const raw = await callLLM(buildPrompt(topic, context, question));
+  return splitAnswerAndSources(raw, hits.map((h) => h.source));
+}
+
+const app = express();
+app.use(express.json({ limit: '13mb' }));
+
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+
+app.get('/status', (req, res) => {
+  res.json(
+    uploads.size > 0
+      ? { mode: 'upload', files: uploads.sources(), model: MODEL }
+      : { mode: 'corpus', files: [], model: MODEL },
+  );
+});
+
+app.post('/ask', async (req, res) => {
+  const { question } = req.body ?? {};
+  if (typeof question !== 'string' || !question.trim()) throw new BadRequest('question must not be empty');
+  res.json(await answer(question.trim()));
+});
+
+app.post('/ingest', async (req, res) => {
+  const { filename, text } = req.body ?? {};
+  if (typeof filename !== 'string' || !filename || typeof text !== 'string') throw new BadRequest('filename and text are required');
+  const pieces = chunkText(text);
+  if (!pieces.length) throw new BadRequest('file has no extractable text');
+
+  const vectors = await embed(pieces);
+  uploads.removeSource(filename); // повторная загрузка того же файла заменяет старую версию
+  uploads.add(pieces.map((t, i) => ({ id: `${filename}::${i}`, text: t, source: filename, chunkIndex: i, vector: vectors[i] })));
+  res.json({ filename, chunks: pieces.length });
+});
+
+app.post('/remove', (req, res) => {
+  uploads.removeSource(req.body?.filename);
+  res.json({ status: 'ok' });
+});
+
+app.post('/reset', (req, res) => {
+  uploads.clear();
+  res.json({ status: 'ok' });
+});
+
+// Ошибки отдаём JSON-ом с настоящей причиной: 400 — ошибка во входных данных, 502 — сбой LLM/внутри.
+app.use((err, req, res, next) => {
+  let status = 502;
+  if (err instanceof BadRequest || err.type === 'entity.parse.failed') status = 400;
+  if (err.type === 'entity.too.large') status = 413;
+  if (status === 502) console.error(err);
+  res.status(status).json({ detail: err.message });
+});
+
+await warmUp(); // модель эмбеддингов грузится до первого вопроса, а не во время него
+app.listen(PORT, '127.0.0.1', (error) => {
+  if (error) throw error;
+  console.log(`RAG service (JS) on http://127.0.0.1:${PORT} — corpus '${CORPUS}', ${knowledgeBase.size} chunks, model ${MODEL}`);
+});

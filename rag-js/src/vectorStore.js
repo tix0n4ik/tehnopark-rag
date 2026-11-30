@@ -6,6 +6,7 @@
 // перебором. Для сотен/тысяч кусков он занимает доли миллисекунды. На миллионах
 // понадобился бы приближённый индекс (HNSW, как внутри Chroma) — это шаг для масштабирования.
 
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -49,7 +50,13 @@ export class VectorStore {
 
   save(file) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(this.items));
+    const temporaryFile = `${file}.${randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(temporaryFile, JSON.stringify(this.items));
+      fs.renameSync(temporaryFile, file);
+    } finally {
+      fs.rmSync(temporaryFile, { force: true });
+    }
   }
 
   static load(file) {

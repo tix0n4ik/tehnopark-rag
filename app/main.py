@@ -1,17 +1,43 @@
+import json
+import os
 from pathlib import Path
 
+import requests
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from app import upload as upload_store
-from app.chunk import strip_wiki_headers
-from app.generate import OPENROUTER_MODEL, build_prompt, call_llm, split_answer_and_sources
-from app.generate import ask as run_ask
-
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
+RAG_URL = f"http://127.0.0.1:{int(os.environ.get('RAG_PORT', '3001'))}"
 
 app = FastAPI(title="Tehnopark RAG")
+
+
+def request_rag(
+    method: str, endpoint: str, payload: dict | None = None, *, timeout: int = 5
+) -> dict:
+    error_prefix = "LLM request failed" if endpoint == "/ask" else "RAG request failed"
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8") if payload is not None else None
+    try:
+        response = requests.request(
+            method,
+            RAG_URL + endpoint,
+            data=data,
+            headers={"Content-Type": "application/json"} if data is not None else None,
+            timeout=(2, timeout),
+        )
+        result = response.json()
+    except (requests.RequestException, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"{error_prefix}: {exc}") from exc
+
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=503, detail=f"{error_prefix}: invalid response")
+    if response.status_code == 400:
+        raise HTTPException(status_code=400, detail=result.get("detail", "invalid request"))
+    if not response.ok:
+        detail = result.get("detail", response.reason)
+        raise HTTPException(status_code=503, detail=f"{error_prefix}: {detail}")
+    return result
 
 
 @app.middleware("http")
@@ -26,7 +52,7 @@ async def no_cache(request: Request, call_next):
 
 @app.get("/health")
 def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return request_rag("GET", "/health")
 
 
 class AskRequest(BaseModel):
@@ -43,23 +69,7 @@ def ask(request: AskRequest) -> AskResponse:
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="question must not be empty")
 
-    try:
-        if upload_store.is_active():
-            hits = upload_store.retrieve(request.question)
-            context = "\n\n".join(f"[{h['article']}]\n{strip_wiki_headers(h['text'])}" for h in hits)
-            names = ", ".join(f"«{f}»" for f in upload_store.filenames())
-            topic = f"загруженные файлы: {names}"
-            prompt = build_prompt(topic, context, request.question)
-            raw = call_llm(prompt)
-            answer, sources = split_answer_and_sources(raw, [h["article"] for h in hits])
-        else:
-            result = run_ask(request.question)
-            answer = result["answer"]
-            sources = result["sources"]
-    except Exception as exc:
-        raise HTTPException(status_code=503, detail=f"LLM request failed: {exc}") from exc
-
-    return AskResponse(answer=answer, sources=sources)
+    return AskResponse(**request_rag("POST", "/ask", {"question": request.question}, timeout=480))
 
 
 class UploadResponse(BaseModel):
@@ -68,11 +78,11 @@ class UploadResponse(BaseModel):
 
 
 @app.post("/upload", response_model=UploadResponse)
-async def upload_file(file: UploadFile) -> UploadResponse:
-    if not file.filename.lower().endswith((".txt", ".md")):
+def upload_file(file: UploadFile) -> UploadResponse:
+    if not file.filename or not file.filename.lower().endswith((".txt", ".md")):
         raise HTTPException(status_code=400, detail="only .txt and .md files are supported")
 
-    raw = await file.read()
+    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(raw) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail=f"file too large (max {MAX_UPLOAD_BYTES // 1024} KB)")
 
@@ -81,12 +91,8 @@ async def upload_file(file: UploadFile) -> UploadResponse:
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="file must be UTF-8 text")
 
-    try:
-        chunk_count = upload_store.ingest_text(file.filename, text)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    return UploadResponse(filename=file.filename, chunks=chunk_count)
+    result = request_rag("POST", "/ingest", {"filename": file.filename, "text": text}, timeout=600)
+    return UploadResponse(**result)
 
 
 class StatusResponse(BaseModel):
@@ -97,15 +103,12 @@ class StatusResponse(BaseModel):
 
 @app.get("/status", response_model=StatusResponse)
 def status() -> StatusResponse:
-    if upload_store.is_active():
-        return StatusResponse(mode="upload", files=upload_store.filenames(), model=OPENROUTER_MODEL)
-    return StatusResponse(mode="corpus", files=[], model=OPENROUTER_MODEL)
+    return StatusResponse(**request_rag("GET", "/status"))
 
 
 @app.post("/reset")
 def reset() -> dict[str, str]:
-    upload_store.clear()
-    return {"status": "ok"}
+    return request_rag("POST", "/reset")
 
 
 class RemoveRequest(BaseModel):
@@ -114,8 +117,7 @@ class RemoveRequest(BaseModel):
 
 @app.post("/remove")
 def remove(request: RemoveRequest) -> dict[str, str]:
-    upload_store.remove_file(request.filename)
-    return {"status": "ok"}
+    return request_rag("POST", "/remove", {"filename": request.filename})
 
 
 # Mounted last so it doesn't shadow the API routes above.
