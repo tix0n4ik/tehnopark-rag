@@ -57,7 +57,8 @@ if [ ! -f "$NODE_STAMP" ] || ! cmp -s rag-js/package-lock.json "$NODE_STAMP"; th
   cp rag-js/package-lock.json "$NODE_STAMP"
 fi
 
-if [ ! -s "rag-js/index/$CORPUS.json" ]; then
+INDEX="rag-js/index/$CORPUS.json"
+if [[ ! -s "$INDEX" || rag-js/src/embed.js -nt "$INDEX" || rag-js/src/chunk.js -nt "$INDEX" || "$MANIFEST" -nt "$INDEX" ]]; then
   if [ ! -f "$MANIFEST" ]; then
     "$PY" -m app.ingest
   fi
