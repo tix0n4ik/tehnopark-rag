@@ -96,7 +96,8 @@ app.use((err, req, res, next) => {
   res.status(status).json({ detail: err.message });
 });
 
-await warmUp(); // модель эмбеддингов грузится до первого вопроса, а не во время него
+console.log('→ Загружаю модель эмбеддингов. При пустом кэше потребуется скачать модель.');
+await warmUp();
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
   console.log(`RAG service (JS) on http://127.0.0.1:${PORT} — corpus '${CORPUS}', ${knowledgeBase.size} chunks, model ${MODEL}`);
