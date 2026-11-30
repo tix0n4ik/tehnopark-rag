@@ -39,9 +39,13 @@ async function answer(question, history) {
   const earlierQuestions = history.map((turn) => turn.question).reverse().join(' ');
   const queries = history.length ? [question, question + '\n' + earlierQuestions] : [question];
   const [currentVector, conversationVector] = await embed(queries);
-  let hits = store.search(currentVector, TOP_K);
+  const citePages = ({ source, page, text }) => ({
+    source: page === undefined ? source : `${source}, стр. ${page}`,
+    text,
+  });
+  let hits = store.search(currentVector, TOP_K).map(citePages);
   if (conversationVector) {
-    const contextualHits = store.search(conversationVector, 2);
+    const contextualHits = store.search(conversationVector, 2).map(citePages);
     const seen = new Set();
     hits = [...contextualHits, ...hits].filter(({ source, text }) => {
       const key = JSON.stringify([source, text]);
@@ -85,14 +89,25 @@ app.post('/ask', async (req, res) => {
 });
 
 app.post('/ingest', async (req, res) => {
-  const { filename, text } = req.body ?? {};
-  if (typeof filename !== 'string' || !filename || typeof text !== 'string') throw new BadRequest('filename and text are required');
-  const pieces = chunkText(text);
+  const { filename, text, pages } = req.body ?? {};
+  if (typeof filename !== 'string' || !filename) throw new BadRequest('filename is required');
+
+  const sections = pages === undefined ? [{ text }] : pages;
+  if (!Array.isArray(sections) || sections.some((section) =>
+    typeof section?.text !== 'string' ||
+    (pages !== undefined && (!Number.isSafeInteger(section.page) || section.page < 1))
+  )) throw new BadRequest('valid document text or pages are required');
+
+  const pieces = sections.flatMap((section) =>
+    chunkText(section.text).map((text) => ({ text, page: section.page })),
+  );
   if (!pieces.length) throw new BadRequest('file has no extractable text');
 
-  const vectors = await embed(pieces);
+  const vectors = await embed(pieces.map((piece) => piece.text));
   uploads.removeSource(filename); // повторная загрузка того же файла заменяет старую версию
-  uploads.add(pieces.map((t, i) => ({ id: `${filename}::${i}`, text: t, source: filename, chunkIndex: i, vector: vectors[i] })));
+  uploads.add(pieces.map((piece, i) => ({
+    ...piece, id: `${filename}::${i}`, source: filename, chunkIndex: i, vector: vectors[i],
+  })));
   res.json({ filename, chunks: pieces.length });
 });
 

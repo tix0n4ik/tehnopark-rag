@@ -18,7 +18,7 @@ function dot(a, b) {
 
 export class VectorStore {
   constructor() {
-    this.items = []; // { id, text, source, chunkIndex, vector }
+    this.items = []; // { id, text, source, page?, chunkIndex, vector }
   }
 
   add(items) {
@@ -43,7 +43,7 @@ export class VectorStore {
 
   search(queryVector, topK = 5) {
     return this.items
-      .map((it) => ({ text: it.text, source: it.source, score: dot(queryVector, it.vector) }))
+      .map((it) => ({ text: it.text, source: it.source, page: it.page, score: dot(queryVector, it.vector) }))
       .sort((a, b) => b.score - a.score)
       .slice(0, topK);
   }

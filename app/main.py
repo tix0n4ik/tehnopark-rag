@@ -1,5 +1,6 @@
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import requests
@@ -8,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
+MAX_PDF_BYTES = 10 * 1024 * 1024
 RAG_URL = f"http://127.0.0.1:{int(os.environ.get('RAG_PORT', '3001'))}"
 
 app = FastAPI(title="Tehnopark RAG")
@@ -83,21 +85,55 @@ class UploadResponse(BaseModel):
     chunks: int
 
 
+def extract_pdf_pages(raw: bytes) -> list[dict]:
+    try:
+        text = subprocess.run(
+            ["pdftotext", "-enc", "UTF-8", "-", "-"],
+            input=raw,
+            capture_output=True,
+            check=True,
+            timeout=30,
+        ).stdout
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Для PDF установи Poppler: brew install poppler") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=400, detail="Извлечение текста из PDF заняло слишком много времени") from exc
+    except subprocess.CalledProcessError as exc:
+        raise HTTPException(status_code=400, detail="Не удалось прочитать PDF. Проверь, что файл открывается без пароля") from exc
+
+    if len(text) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="В PDF больше 2 МБ извлечённого текста")
+    pages = [
+        {"page": number, "text": content}
+        for number, content in enumerate(text.decode("utf-8").split("\f"), start=1)
+        if content.strip()
+    ]
+    if not pages:
+        raise HTTPException(status_code=400, detail="В PDF не найден текстовый слой. Распознавание сканов пока недоступно")
+    return pages
+
+
 @app.post("/upload", response_model=UploadResponse)
 def upload_file(file: UploadFile) -> UploadResponse:
-    if not file.filename or not file.filename.lower().endswith((".txt", ".md")):
-        raise HTTPException(status_code=400, detail="only .txt and .md files are supported")
+    extension = Path(file.filename or "").suffix.lower()
+    if extension not in (".txt", ".md", ".pdf"):
+        raise HTTPException(status_code=400, detail="Поддерживаются файлы .txt, .md и .pdf")
 
-    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
-    if len(raw) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=400, detail=f"file too large (max {MAX_UPLOAD_BYTES // 1024} KB)")
+    max_bytes = MAX_PDF_BYTES if extension == ".pdf" else MAX_UPLOAD_BYTES
+    raw = file.file.read(max_bytes + 1)
+    if len(raw) > max_bytes:
+        raise HTTPException(status_code=400, detail=f"file too large (max {max_bytes // 1024} KB)")
 
-    try:
-        text = raw.decode("utf-8")
-    except UnicodeDecodeError:
-        raise HTTPException(status_code=400, detail="file must be UTF-8 text")
+    if extension == ".pdf":
+        payload = {"filename": file.filename, "pages": extract_pdf_pages(raw)}
+    else:
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(status_code=400, detail="file must be UTF-8 text") from exc
+        payload = {"filename": file.filename, "text": text}
 
-    result = request_rag("POST", "/ingest", {"filename": file.filename, "text": text}, timeout=600)
+    result = request_rag("POST", "/ingest", payload, timeout=600)
     return UploadResponse(**result)
 
 
