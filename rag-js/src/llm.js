@@ -67,8 +67,10 @@ export async function callLLM(prompt) {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
-      if (last) throw err;
-      console.log(`  OpenRouter request failed (${err.name}), retrying in ${wait / 1000}s (${attempt}/${MAX_RETRIES})`);
+      const codes = [err.cause?.code, ...(err.cause?.errors ?? []).map((error) => error.code)].filter(Boolean);
+      const reason = [...new Set(codes)].join(', ') || err.name;
+      if (last) throw new Error(`OpenRouter request failed (${reason})`, { cause: err });
+      console.log(`  OpenRouter request failed (${reason}), retrying in ${wait / 1000}s (${attempt}/${MAX_RETRIES})`);
       await sleep(wait);
       continue;
     }
