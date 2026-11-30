@@ -22,6 +22,8 @@ const { MODEL, buildPrompt, callLLM, splitAnswerAndSources } = await import('./l
 
 const PORT = Number(process.env.RAG_PORT || 3001);
 const TOP_K = 5;
+const SEARCH_MODE = process.env.RAG_SEARCH_MODE || 'dense';
+if (!['dense', 'hybrid'].includes(SEARCH_MODE)) throw new Error('RAG_SEARCH_MODE must be dense or hybrid');
 
 const corpus = getCorpus();
 const knowledgeBase = VectorStore.load(corpus.indexFile);
@@ -43,9 +45,10 @@ async function answer(question, history) {
     source: page === undefined ? source : `${source}, стр. ${page}`,
     text,
   });
-  let hits = store.search(currentVector, TOP_K).map(citePages);
+  const search = (vector, topK, query) => store.search(vector, topK, SEARCH_MODE === 'hybrid' ? query : undefined).map(citePages);
+  let hits = search(currentVector, TOP_K, question);
   if (conversationVector) {
-    const contextualHits = store.search(conversationVector, 2).map(citePages);
+    const contextualHits = search(conversationVector, 2, queries[1]);
     const seen = new Set();
     hits = [...contextualHits, ...hits].filter(({ source, text }) => {
       const key = JSON.stringify([source, text]);
@@ -134,5 +137,5 @@ console.log('→ Загружаю модель эмбеддингов. При п
 await warmUp();
 app.listen(PORT, '127.0.0.1', (error) => {
   if (error) throw error;
-  console.log(`RAG service (JS) on http://127.0.0.1:${PORT} — corpus '${CORPUS}', ${knowledgeBase.size} chunks, model ${MODEL}`);
+  console.log(`RAG service (JS) on http://127.0.0.1:${PORT} — corpus '${CORPUS}', ${knowledgeBase.size} chunks, search ${SEARCH_MODE}, model ${MODEL}`);
 });
