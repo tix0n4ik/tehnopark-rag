@@ -238,6 +238,7 @@
 
   async function loadStatus() {
     const resp = await fetch('/status');
+    if (!resp.ok) throw new Error('Не удалось получить список вложений');
     const data = await resp.json();
     const files = data.files || [];
     if (JSON.stringify(currentFiles) !== JSON.stringify(files)) clearHistory();
@@ -281,20 +282,20 @@
     }
   });
 
-  loadStatus();
+  loadStatus().catch(() => {});
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const question = input.value.trim();
     if (!question || askBtn.disabled || loadingFilename) return;
-    const revision = sourceRevision;
-
     addMessage('user', question);
     input.value = '';
     askBtn.disabled = true;
     const pending = addMessage('assistant pending', 'Думаю...');
 
     try {
+      await loadStatus();
+      const revision = sourceRevision;
       const resp = await fetch('/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
