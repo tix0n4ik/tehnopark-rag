@@ -18,9 +18,10 @@
   h1 { font-size: 1.4rem; margin-bottom: 6px; }
   p.sub { color: #666; margin-top: 0; margin-bottom: 6px; }
   .model-label { color: #999; font-size: 0.78rem; margin-top: 0; margin-bottom: 26px; }
+  .search-option { display: inline-flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 0.85rem; }
 
   form { display: flex; gap: 8px; margin-top: 16px; }
-  input {
+  #question {
     flex: 1;
     padding: 10px 12px;
     font-size: 1rem;
@@ -141,12 +142,16 @@
     <input id="question" type="text" placeholder="Например: что такое переобучение модели?" autofocus>
     <button id="submit-btn" type="submit">Спросить</button>
   </form>
+  <label class="search-option">
+    <input id="hybrid-search" type="checkbox" disabled> Гибридный поиск
+  </label>
 </div>
 
 <script>
   const form = document.getElementById('ask-form');
   const input = document.getElementById('question');
   const askBtn = document.getElementById('submit-btn');
+  const hybridSearch = document.getElementById('hybrid-search');
   const chatEl = document.getElementById('chat');
 
   const fileInput = document.getElementById('file-input');
@@ -243,7 +248,14 @@
     const files = data.files || [];
     if (JSON.stringify(currentFiles) !== JSON.stringify(files)) clearHistory();
     currentFiles = files;
-    if (data.model) modelLabelEl.textContent = 'Модель: ' + data.model;
+    if (data.model) {
+      modelLabelEl.textContent = 'Модель: ' + data.model +
+        (data.vision_enabled ? ' · JPG и PNG анализируются через OpenRouter' : '');
+    }
+    if (hybridSearch.disabled) {
+      hybridSearch.checked = data.search_mode === 'hybrid';
+      hybridSearch.disabled = false;
+    }
     renderAttachment();
   }
 
@@ -299,7 +311,7 @@
       const resp = await fetch('/ask', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ question, history }),
+        body: JSON.stringify({ question, history, search_mode: hybridSearch.checked ? 'hybrid' : 'dense' }),
       });
       const data = await resp.json();
 

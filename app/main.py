@@ -4,6 +4,7 @@ import os
 import subprocess
 from pathlib import Path
 from time import monotonic
+from typing import Literal
 
 import requests
 from dotenv import dotenv_values
@@ -72,6 +73,7 @@ class ChatTurn(BaseModel):
 class AskRequest(BaseModel):
     question: str
     history: list[ChatTurn] = Field(default_factory=list, max_length=4)
+    search_mode: Literal["dense", "hybrid"] | None = None
 
 
 class AskResponse(BaseModel):
@@ -84,7 +86,7 @@ def ask(request: AskRequest) -> AskResponse:
     if not request.question.strip():
         raise HTTPException(status_code=400, detail="question must not be empty")
 
-    return AskResponse(**request_rag("POST", "/ask", request.model_dump(), timeout=480))
+    return AskResponse(**request_rag("POST", "/ask", request.model_dump(exclude_none=True), timeout=480))
 
 
 class UploadResponse(BaseModel):
@@ -202,11 +204,14 @@ class StatusResponse(BaseModel):
     mode: str
     files: list[str]
     model: str
+    search_mode: Literal["dense", "hybrid"]
+    vision_enabled: bool = False
 
 
 @app.get("/status", response_model=StatusResponse)
 def status() -> StatusResponse:
-    return StatusResponse(**request_rag("GET", "/status"))
+    result = request_rag("GET", "/status")
+    return StatusResponse(**result, vision_enabled=bool(VISION_MODEL))
 
 
 @app.post("/reset")

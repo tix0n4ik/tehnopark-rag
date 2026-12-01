@@ -31,7 +31,7 @@ const uploads = new VectorStore();
 
 class BadRequest extends Error {}
 
-async function answer(question, history) {
+async function answer(question, history, searchMode) {
   const fromUploads = uploads.size > 0;
   const store = fromUploads ? uploads : knowledgeBase;
   const topic = fromUploads
@@ -45,7 +45,7 @@ async function answer(question, history) {
     source: page === undefined ? source : `${source}, стр. ${page}`,
     text,
   });
-  const search = (vector, topK, query) => store.search(vector, topK, SEARCH_MODE === 'hybrid' ? query : undefined).map(citePages);
+  const search = (vector, topK, query) => store.search(vector, topK, searchMode === 'hybrid' ? query : undefined).map(citePages);
   let hits = search(currentVector, TOP_K, question);
   if (conversationVector) {
     const contextualHits = search(conversationVector, 2, queries[1]);
@@ -75,21 +75,23 @@ app.use(express.json({ limit: '18mb' }));
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 app.get('/status', (req, res) => {
-  res.json(
-    uploads.size > 0
-      ? { mode: 'upload', files: uploads.sources(), model: MODEL }
-      : { mode: 'corpus', files: [], model: MODEL },
-  );
+  res.json({
+    mode: uploads.size > 0 ? 'upload' : 'corpus',
+    files: uploads.sources(),
+    model: MODEL,
+    search_mode: SEARCH_MODE,
+  });
 });
 
 app.post('/ask', async (req, res) => {
-  const { question, history = [] } = req.body ?? {};
+  const { question, history = [], search_mode: searchMode = SEARCH_MODE } = req.body ?? {};
   if (typeof question !== 'string' || !question.trim()) throw new BadRequest('question must not be empty');
+  if (!['dense', 'hybrid'].includes(searchMode)) throw new BadRequest('invalid search mode');
   if (!Array.isArray(history) || history.length > 4 || history.some((turn) =>
     typeof turn?.question !== 'string' || turn.question.length > 1000 ||
     typeof turn.answer !== 'string' || turn.answer.length > 2000
   )) throw new BadRequest('invalid chat history');
-  res.json(await answer(question.trim(), history));
+  res.json(await answer(question.trim(), history, searchMode));
 });
 
 app.post('/ingest', async (req, res) => {
