@@ -15,10 +15,66 @@
     color: #1a1a1a;
   }
   .container { max-width: 720px; width: 100%; }
+  .chat-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
   h1 { font-size: 1.4rem; margin-bottom: 6px; }
   p.sub { color: #666; margin-top: 0; margin-bottom: 6px; }
   .model-label { color: #999; font-size: 0.78rem; margin-top: 0; margin-bottom: 26px; }
-  .search-option { display: inline-flex; gap: 6px; align-items: center; margin-top: 8px; font-size: 0.85rem; }
+  .settings { position: relative; flex: none; margin-top: 16px; }
+  .settings summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid #d6d6d6;
+    border-radius: 8px;
+    background: #fff;
+    font-size: 0.85rem;
+    cursor: pointer;
+    list-style: none;
+  }
+  .settings summary::-webkit-details-marker { display: none; }
+  .settings summary:hover, .settings[open] summary { background: #f5f5f5; }
+  .settings summary:focus-visible, .search-switch:focus-visible {
+    outline: 2px solid #4338ca;
+    outline-offset: 3px;
+  }
+  .settings-panel {
+    position: absolute;
+    z-index: 1;
+    top: calc(100% + 8px);
+    right: 0;
+    width: min(250px, calc(100vw - 64px));
+    padding: 14px;
+    border: 1px solid #dedede;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
+  }
+  .search-option { display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+  .settings-help { margin: 6px 0 0; font-size: 0.78rem; line-height: 1.45; color: #595959; }
+  .search-switch {
+    appearance: none;
+    flex: none;
+    width: 36px;
+    height: 22px;
+    margin: 0;
+    padding: 2px;
+    border: 1px solid #777;
+    border-radius: 999px;
+    background: #fff;
+    cursor: pointer;
+  }
+  .search-switch::after {
+    content: "";
+    display: block;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: #666;
+  }
+  .search-switch:checked { border-color: #4338ca; background: #4338ca; }
+  .search-switch:checked::after { transform: translateX(14px); background: #fff; }
+  .search-switch:disabled { opacity: 0.5; cursor: default; }
 
   form { display: flex; gap: 8px; margin-top: 16px; }
   #question {
@@ -128,7 +184,19 @@
 </head>
 <body>
 <div class="container">
-  <h1>Ассистент по знаниям</h1>
+  <div class="chat-header">
+    <h1>Ассистент по знаниям</h1>
+    <details class="settings">
+      <summary><span aria-hidden="true">⚙</span> Настройки</summary>
+      <div class="settings-panel">
+        <label class="search-option">
+          Гибридный поиск
+          <input id="hybrid-search" class="search-switch" type="checkbox" role="switch" aria-describedby="search-help" disabled>
+        </label>
+        <p id="search-help" class="settings-help">Ищет по смыслу и ключевым словам. Когда выключен, поиск идёт по смыслу.</p>
+      </div>
+    </details>
+  </div>
   <p class="sub">Отвечает на основе базы знаний или вашего файла — только по фактам источника, без домыслов</p>
   <p id="model-label" class="model-label"></p>
 
@@ -142,9 +210,6 @@
     <input id="question" type="text" placeholder="Например: что такое переобучение модели?" autofocus>
     <button id="submit-btn" type="submit">Спросить</button>
   </form>
-  <label class="search-option">
-    <input id="hybrid-search" type="checkbox" disabled> Гибридный поиск
-  </label>
 </div>
 
 <script>
