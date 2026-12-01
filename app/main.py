@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
 MAX_PDF_BYTES = 10 * 1024 * 1024
+IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 RAG_URL = f"http://127.0.0.1:{int(os.environ.get('RAG_PORT', '3001'))}"
 
 app = FastAPI(title="Tehnopark RAG")
@@ -86,7 +87,7 @@ class UploadResponse(BaseModel):
     chunks: int
 
 
-def recognize_pdf_pages(raw: bytes, page_numbers: list[int]) -> list[str]:
+def recognize_scan(raw: bytes, page_numbers: list[int] | None = None) -> list[str]:
     deadline = monotonic() + 120
 
     def run(command: list[str], data: bytes = b"") -> bytes:
@@ -101,17 +102,21 @@ def recognize_pdf_pages(raw: bytes, page_numbers: list[int]) -> list[str]:
             raise HTTPException(status_code=503, detail="Для OCR установи языковые пакеты: brew install tesseract-lang")
 
         texts = []
-        for page in map(str, page_numbers):
-            image = run(["pdftoppm", "-f", page, "-l", page, "-scale-to", "2400", "-singlefile", "-png", "-"], raw)
+        pages = page_numbers if page_numbers is not None else [None]
+        for page in pages:
+            image = raw
+            if page is not None:
+                number = str(page)
+                image = run(["pdftoppm", "-f", number, "-l", number, "-scale-to", "2400", "-singlefile", "-png", "-"], raw)
             text = run(["tesseract", "stdin", "stdout", "-l", "rus+eng"], image)
             texts.append(text.decode("utf-8"))
         return texts
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="Для OCR установи Poppler и Tesseract: brew install poppler tesseract tesseract-lang") from exc
+        raise HTTPException(status_code=503, detail="Для OCR установи зависимости: brew install poppler tesseract tesseract-lang") from exc
     except subprocess.TimeoutExpired as exc:
         raise HTTPException(status_code=400, detail="Распознавание скана заняло слишком много времени") from exc
     except (subprocess.CalledProcessError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="Не удалось распознать одну из страниц PDF") from exc
+        raise HTTPException(status_code=400, detail="Не удалось прочитать скан. Проверь, что файл открывается") from exc
 
 
 def extract_pdf_pages(raw: bytes) -> list[dict]:
@@ -136,7 +141,7 @@ def extract_pdf_pages(raw: bytes) -> list[dict]:
     contents = text.decode("utf-8").removesuffix("\f").split("\f")
     scanned = [number for number, content in enumerate(contents, start=1) if not content.strip()]
     if scanned:
-        recognized = recognize_pdf_pages(raw, scanned)
+        recognized = recognize_scan(raw, scanned)
         for number, content in zip(scanned, recognized, strict=True):
             contents[number - 1] = content
         if sum(len(content.encode("utf-8")) for content in contents) > MAX_UPLOAD_BYTES:
@@ -155,16 +160,24 @@ def extract_pdf_pages(raw: bytes) -> list[dict]:
 @app.post("/upload", response_model=UploadResponse)
 def upload_file(file: UploadFile) -> UploadResponse:
     extension = Path(file.filename or "").suffix.lower()
-    if extension not in (".txt", ".md", ".pdf"):
-        raise HTTPException(status_code=400, detail="Поддерживаются файлы .txt, .md и .pdf")
+    is_image = extension in IMAGE_EXTENSIONS
+    if extension not in (".txt", ".md", ".pdf") and not is_image:
+        raise HTTPException(status_code=400, detail="Поддерживаются файлы .txt, .md, .pdf, .jpg, .jpeg и .png")
 
-    max_bytes = MAX_PDF_BYTES if extension == ".pdf" else MAX_UPLOAD_BYTES
+    max_bytes = MAX_PDF_BYTES if extension == ".pdf" or is_image else MAX_UPLOAD_BYTES
     raw = file.file.read(max_bytes + 1)
     if len(raw) > max_bytes:
         raise HTTPException(status_code=400, detail=f"file too large (max {max_bytes // 1024} KB)")
 
     if extension == ".pdf":
         payload = {"filename": file.filename, "pages": extract_pdf_pages(raw)}
+    elif is_image:
+        text, = recognize_scan(raw)
+        if not text.strip():
+            raise HTTPException(status_code=400, detail="На изображении не удалось распознать текст")
+        if len(text.encode("utf-8")) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="На изображении больше 2 МБ распознанного текста")
+        payload = {"filename": file.filename, "text": text}
     else:
         try:
             text = raw.decode("utf-8")
