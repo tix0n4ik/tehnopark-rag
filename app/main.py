@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import subprocess
@@ -5,6 +6,7 @@ from pathlib import Path
 from time import monotonic
 
 import requests
+from dotenv import dotenv_values
 from fastapi import FastAPI, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -13,6 +15,9 @@ MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps
 MAX_PDF_BYTES = 10 * 1024 * 1024
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 RAG_URL = f"http://127.0.0.1:{int(os.environ.get('RAG_PORT', '3001'))}"
+VISION_MODEL = (os.environ.get("OPENROUTER_VISION_MODEL", dotenv_values(
+    Path(__file__).resolve().parents[1] / ".env"
+).get("OPENROUTER_VISION_MODEL")) or "").strip()
 
 app = FastAPI(title="Tehnopark RAG")
 
@@ -173,11 +178,15 @@ def upload_file(file: UploadFile) -> UploadResponse:
         payload = {"filename": file.filename, "pages": extract_pdf_pages(raw)}
     elif is_image:
         text, = recognize_scan(raw)
-        if not text.strip():
+        if not text.strip() and not VISION_MODEL:
             raise HTTPException(status_code=400, detail="На изображении не удалось распознать текст")
         if len(text.encode("utf-8")) > MAX_UPLOAD_BYTES:
             raise HTTPException(status_code=400, detail="На изображении больше 2 МБ распознанного текста")
         payload = {"filename": file.filename, "text": text}
+        if VISION_MODEL:
+            mime_type = "image/png" if extension == ".png" else "image/jpeg"
+            encoded = base64.b64encode(raw).decode("ascii")
+            payload["image"] = f"data:{mime_type};base64,{encoded}"
     else:
         try:
             text = raw.decode("utf-8")

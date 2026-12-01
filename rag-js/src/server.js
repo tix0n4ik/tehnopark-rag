@@ -18,7 +18,7 @@ const { chunkText, stripWikiHeaders } = await import('./chunk.js');
 const { getCorpus, CORPUS } = await import('./corpus.js');
 const { embed, warmUp } = await import('./embed.js');
 const { VectorStore } = await import('./vectorStore.js');
-const { MODEL, buildPrompt, callLLM, splitAnswerAndSources } = await import('./llm.js');
+const { MODEL, buildPrompt, callLLM, describeImage, splitAnswerAndSources } = await import('./llm.js');
 
 const PORT = Number(process.env.RAG_PORT || 3001);
 const TOP_K = 5;
@@ -69,7 +69,8 @@ async function answer(question, history) {
 }
 
 const app = express();
-app.use(express.json({ limit: '13mb' }));
+// 10 МБ изображения после base64 плюс до 2 МБ распознанного текста и JSON.
+app.use(express.json({ limit: '18mb' }));
 
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
@@ -92,7 +93,7 @@ app.post('/ask', async (req, res) => {
 });
 
 app.post('/ingest', async (req, res) => {
-  const { filename, text, pages } = req.body ?? {};
+  const { filename, text, pages, image } = req.body ?? {};
   if (typeof filename !== 'string' || !filename) throw new BadRequest('filename is required');
 
   const sections = pages === undefined ? [{ text }] : pages;
@@ -100,6 +101,13 @@ app.post('/ingest', async (req, res) => {
     typeof section?.text !== 'string' ||
     (pages !== undefined && (!Number.isSafeInteger(section.page) || section.page < 1))
   )) throw new BadRequest('valid document text or pages are required');
+
+  if (image !== undefined) {
+    if (pages !== undefined || typeof image !== 'string' ||
+      !/^data:image\/(?:png|jpeg);base64,/.test(image)) throw new BadRequest('valid image data is required');
+    const description = await describeImage(image);
+    sections.push({ text: `Описание изображения, составленное моделью:\n${description}` });
+  }
 
   const pieces = sections.flatMap((section) =>
     chunkText(section.text).map((text) => ({ text, page: section.page })),
