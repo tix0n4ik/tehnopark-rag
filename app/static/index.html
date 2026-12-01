@@ -318,10 +318,7 @@
     const files = data.files || [];
     if (JSON.stringify(currentFiles) !== JSON.stringify(files)) clearHistory();
     currentFiles = files;
-    if (data.model) {
-      modelLabelEl.textContent = 'Модель: ' + data.model +
-        (data.vision_enabled ? ' · JPG и PNG анализируются через OpenRouter' : '');
-    }
+    if (data.model) modelLabelEl.textContent = 'Модель: ' + data.model;
     if (hybridSearch.disabled) {
       hybridSearch.checked = data.search_mode === 'hybrid';
       hybridSearch.disabled = false;
