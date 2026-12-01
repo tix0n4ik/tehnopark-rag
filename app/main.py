@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from time import monotonic
 
 import requests
 from fastapi import FastAPI, HTTPException, Request, UploadFile
@@ -85,6 +86,34 @@ class UploadResponse(BaseModel):
     chunks: int
 
 
+def recognize_pdf_pages(raw: bytes, page_numbers: list[int]) -> list[str]:
+    deadline = monotonic() + 120
+
+    def run(command: list[str], data: bytes = b"") -> bytes:
+        timeout = deadline - monotonic()
+        if timeout <= 0:
+            raise subprocess.TimeoutExpired(command, 120)
+        return subprocess.run(command, input=data, capture_output=True, check=True, timeout=timeout).stdout
+
+    try:
+        languages = run(["tesseract", "--list-langs"]).decode("utf-8").splitlines()
+        if not {"rus", "eng"}.issubset(languages):
+            raise HTTPException(status_code=503, detail="Для OCR установи языковые пакеты: brew install tesseract-lang")
+
+        texts = []
+        for page in map(str, page_numbers):
+            image = run(["pdftoppm", "-f", page, "-l", page, "-scale-to", "2400", "-singlefile", "-png", "-"], raw)
+            text = run(["tesseract", "stdin", "stdout", "-l", "rus+eng"], image)
+            texts.append(text.decode("utf-8"))
+        return texts
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Для OCR установи Poppler и Tesseract: brew install poppler tesseract tesseract-lang") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise HTTPException(status_code=400, detail="Распознавание скана заняло слишком много времени") from exc
+    except (subprocess.CalledProcessError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="Не удалось распознать одну из страниц PDF") from exc
+
+
 def extract_pdf_pages(raw: bytes) -> list[dict]:
     try:
         text = subprocess.run(
@@ -103,13 +132,23 @@ def extract_pdf_pages(raw: bytes) -> list[dict]:
 
     if len(text) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="В PDF больше 2 МБ извлечённого текста")
+    # Poppler завершает каждую страницу символом form feed, включая последнюю.
+    contents = text.decode("utf-8").removesuffix("\f").split("\f")
+    scanned = [number for number, content in enumerate(contents, start=1) if not content.strip()]
+    if scanned:
+        recognized = recognize_pdf_pages(raw, scanned)
+        for number, content in zip(scanned, recognized, strict=True):
+            contents[number - 1] = content
+        if sum(len(content.encode("utf-8")) for content in contents) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=400, detail="В PDF больше 2 МБ извлечённого текста")
+
     pages = [
         {"page": number, "text": content}
-        for number, content in enumerate(text.decode("utf-8").split("\f"), start=1)
+        for number, content in enumerate(contents, start=1)
         if content.strip()
     ]
     if not pages:
-        raise HTTPException(status_code=400, detail="В PDF не найден текстовый слой. Распознавание сканов пока недоступно")
+        raise HTTPException(status_code=400, detail="В PDF не удалось найти или распознать текст")
     return pages
 
 
