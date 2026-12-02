@@ -28,7 +28,7 @@ ${context}
 
 ${conversation}Вопрос: ${question}
 
-После полного ответа добавь ровно одну строку "${CITATION_MARKER}" и перечисли через запятую только номера источников, на которых основан ответ. Пиши числа без скобок и названий, например: "${CITATION_MARKER} 1, 2". Если ответа не нашлось, напиши "${CITATION_MARKER} нет".
+После каждого факта поставь метку его источника, например [[2]]. После полного ответа добавь ровно одну строку "${CITATION_MARKER}" и перечисли через запятую все номера, которыми воспользовался. Например: "${CITATION_MARKER} 1, 2". Если ответа не нашлось, напиши "${CITATION_MARKER} нет".
 
 Ответ:`;
 }
@@ -39,11 +39,15 @@ export function splitAnswerAndSources(raw, available) {
     ? raw.replaceAll('\\n', '\n')
     : raw;
   const sourceNumbers = new Set();
-  const answer = text.replace(/^[ \t]*(?:\*\*)?ИСПОЛЬЗОВАНО:[ \t]*(.*)$(?:\r?\n)?/gim, (_, cited) => {
+  const withoutCitationLines = text.replace(/^[ \t]*(?:\*\*)?ИСПОЛЬЗОВАНО:[ \t]*(.*)$(?:\r?\n)?/gim, (_, cited) => {
     for (const item of cited.replaceAll('**', '').split(',')) {
       const match = item.trim().match(/^(?:([1-9]\d*)|\[([1-9]\d*)\])\.?$/);
       if (match) sourceNumbers.add(Number(match[1] ?? match[2]));
     }
+    return '';
+  });
+  const answer = withoutCitationLines.replace(/[ \t]*\[\[([1-9]\d*)\]\]/g, (_, number) => {
+    sourceNumbers.add(Number(number));
     return '';
   });
   return {
