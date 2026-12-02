@@ -287,6 +287,7 @@
   // elements' hidden/class state independently, which is easy to get out of
   // sync (they did, repeatedly, in an earlier version of this file).
   let currentFiles = [];
+  let attachmentRevision = null;
   let loadingFilename = null;
   let visionEnabled = false;
   let history = [];
@@ -344,9 +345,11 @@
     if (!resp.ok) throw new Error('Не удалось получить список вложений');
     const data = await resp.json();
     const files = data.files || [];
+    const revision = data.attachment_revision ?? null;
     visionEnabled = Boolean(data.vision_enabled);
-    if (JSON.stringify(currentFiles) !== JSON.stringify(files)) clearHistory();
+    if (revision !== attachmentRevision || JSON.stringify(currentFiles) !== JSON.stringify(files)) clearHistory();
     currentFiles = files;
+    attachmentRevision = revision;
     if (data.model) modelLabelEl.textContent = 'Модель: ' + data.model;
     if (hybridSearch.disabled) {
       hybridSearch.checked = data.search_mode === 'hybrid';

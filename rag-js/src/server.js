@@ -7,6 +7,7 @@
 //    (однопользовательское демо, как было в Python-версии).
 // Если загружен хотя бы один файл, вопросы идут по файлам, иначе — по базе знаний.
 
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -30,6 +31,7 @@ if (!['dense', 'hybrid'].includes(SEARCH_MODE)) throw new Error('RAG_SEARCH_MODE
 const corpus = getCorpus();
 const knowledgeBase = VectorStore.load(corpus.indexFile);
 const uploads = new VectorStore();
+let attachmentRevision = randomUUID();
 
 class BadRequest extends Error {}
 
@@ -93,6 +95,7 @@ app.get('/status', (req, res) => {
     files: uploads.sources(),
     model: MODEL,
     search_mode: SEARCH_MODE,
+    attachment_revision: attachmentRevision,
   });
 });
 
@@ -127,15 +130,19 @@ app.post('/ingest', async (req, res) => {
   uploads.add(pieces.map((piece, i) => ({
     ...piece, id: `${filename}::${i}`, source: filename, chunkIndex: i, vector: vectors[i],
   })));
+  attachmentRevision = randomUUID();
   res.json({ filename, chunks: pieces.length });
 });
 
 app.post('/remove', (req, res) => {
+  const previousSize = uploads.size;
   uploads.removeSource(req.body?.filename);
+  if (uploads.size !== previousSize) attachmentRevision = randomUUID();
   res.json({ status: 'ok' });
 });
 
 app.post('/reset', (req, res) => {
+  if (uploads.size) attachmentRevision = randomUUID();
   uploads.clear();
   res.json({ status: 'ok' });
 });

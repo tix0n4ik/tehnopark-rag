@@ -274,6 +274,7 @@ class StatusResponse(BaseModel):
     files: list[str]
     model: str
     search_mode: Literal["dense", "hybrid"]
+    attachment_revision: str | None = None
     vision_enabled: bool = False
 
 
