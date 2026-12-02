@@ -250,7 +250,7 @@
   const fileInput = document.getElementById('file-input');
   const pdfOptions = document.getElementById('pdf-options');
   const pdfPages = document.getElementById('pdf-pages');
-  document.getElementById('cancel-pdf-upload').addEventListener('click', () => pdfOptions.close());
+  const cancelPdfUpload = document.getElementById('cancel-pdf-upload');
   const attachmentEl = document.getElementById('attachment');
   const uploadErrorEl = document.getElementById('upload-error');
   const modelLabelEl = document.getElementById('model-label');
@@ -365,19 +365,35 @@
     await loadStatus();
   }
 
+  function choosePdfPages() {
+    pdfPages.value = '';
+    return new Promise((resolve) => {
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal };
+      function complete(value) {
+        listeners.abort();
+        pdfOptions.close();
+        resolve(value);
+      }
+      pdfOptions.addEventListener('submit', (event) => {
+        event.preventDefault();
+        complete(pdfPages.value.trim());
+      }, options);
+      pdfOptions.addEventListener('cancel', (event) => {
+        event.preventDefault();
+        complete(null);
+      }, options);
+      cancelPdfUpload.addEventListener('click', () => complete(null), options);
+      pdfOptions.showModal();
+    });
+  }
+
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
     if (!file) return;
     fileInput.value = '';
-    let visualPages = '';
-    if (visionEnabled && /\.pdf$/i.test(file.name)) {
-      pdfOptions.returnValue = '';
-      pdfPages.value = '';
-      pdfOptions.showModal();
-      await new Promise((resolve) => pdfOptions.addEventListener('close', resolve, { once: true }));
-      if (pdfOptions.returnValue !== 'upload') return;
-      visualPages = pdfPages.value.trim();
-    }
+    const visualPages = visionEnabled && /\.pdf$/i.test(file.name) ? await choosePdfPages() : '';
+    if (visualPages === null) return;
 
     uploadErrorEl.hidden = true;
     loadingFilename = file.name;
