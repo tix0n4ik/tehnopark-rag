@@ -182,6 +182,18 @@
     margin-top: -8px;
     margin-bottom: 16px;
   }
+  #pdf-options {
+    box-sizing: border-box;
+    width: min(390px, calc(100vw - 32px));
+    padding: 20px;
+    border: 1px solid #dedede;
+    border-radius: 12px;
+  }
+  #pdf-options::backdrop { background: rgba(0, 0, 0, 0.26); }
+  #pdf-options form { display: grid; margin: 0; gap: 12px; }
+  #pdf-options p { margin: 0; color: #595959; font-size: 0.85rem; }
+  #pdf-pages { padding: 8px; border: 1px solid #ccc; border-radius: 6px; font: inherit; }
+  .pdf-actions { display: flex; justify-content: flex-end; gap: 8px; }
 </style>
 </head>
 <body>
@@ -193,6 +205,17 @@
   <div id="attachment"></div>
   <div id="upload-error" hidden></div>
   <input id="file-input" type="file" accept=".txt,.md,.pdf,.jpg,.jpeg,.png" hidden>
+  <dialog id="pdf-options" aria-labelledby="pdf-pages-label">
+    <form method="dialog">
+      <label id="pdf-pages-label" for="pdf-pages"><strong>Страницы с графиками или схемами</strong></label>
+      <p id="pdf-pages-help">Укажи до трёх номеров через запятую. Оставь поле пустым для обычной загрузки PDF.</p>
+      <input id="pdf-pages" aria-describedby="pdf-pages-help" placeholder="Например, 2, 5" maxlength="24">
+      <div class="pdf-actions">
+        <button id="cancel-pdf-upload" class="attach-btn" type="button">Отмена</button>
+        <button value="upload">Загрузить</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="chat" class="chat"></div>
 
@@ -225,6 +248,9 @@
   const chatEl = document.getElementById('chat');
 
   const fileInput = document.getElementById('file-input');
+  const pdfOptions = document.getElementById('pdf-options');
+  const pdfPages = document.getElementById('pdf-pages');
+  document.getElementById('cancel-pdf-upload').addEventListener('click', () => pdfOptions.close());
   const attachmentEl = document.getElementById('attachment');
   const uploadErrorEl = document.getElementById('upload-error');
   const modelLabelEl = document.getElementById('model-label');
@@ -262,6 +288,7 @@
   // sync (they did, repeatedly, in an earlier version of this file).
   let currentFiles = [];
   let loadingFilename = null;
+  let visionEnabled = false;
   let history = [];
   let sourceRevision = 0;
 
@@ -277,6 +304,7 @@
     btn.type = 'button';
     btn.className = 'attach-btn';
     btn.textContent = '📎 Прикрепить файл';
+    btn.disabled = Boolean(loadingFilename);
     btn.addEventListener('click', () => fileInput.click());
     attachmentEl.appendChild(btn);
 
@@ -316,6 +344,7 @@
     if (!resp.ok) throw new Error('Не удалось получить список вложений');
     const data = await resp.json();
     const files = data.files || [];
+    visionEnabled = Boolean(data.vision_enabled);
     if (JSON.stringify(currentFiles) !== JSON.stringify(files)) clearHistory();
     currentFiles = files;
     if (data.model) modelLabelEl.textContent = 'Модель: ' + data.model;
@@ -339,6 +368,16 @@
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files[0];
     if (!file) return;
+    fileInput.value = '';
+    let visualPages = '';
+    if (visionEnabled && /\.pdf$/i.test(file.name)) {
+      pdfOptions.returnValue = '';
+      pdfPages.value = '';
+      pdfOptions.showModal();
+      await new Promise((resolve) => pdfOptions.addEventListener('close', resolve, { once: true }));
+      if (pdfOptions.returnValue !== 'upload') return;
+      visualPages = pdfPages.value.trim();
+    }
 
     uploadErrorEl.hidden = true;
     loadingFilename = file.name;
@@ -347,6 +386,7 @@
     try {
       const formData = new FormData();
       formData.append('file', file);
+      if (visualPages) formData.append('visual_pages', visualPages);
       const resp = await fetch('/upload', { method: 'POST', body: formData });
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
@@ -356,7 +396,6 @@
       uploadErrorEl.hidden = false;
     } finally {
       loadingFilename = null;
-      fileInput.value = '';
       await loadStatus();
     }
   });

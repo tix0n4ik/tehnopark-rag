@@ -1,6 +1,7 @@
 import base64
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from time import monotonic
@@ -8,7 +9,7 @@ from typing import Literal
 
 import requests
 from dotenv import dotenv_values
-from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -101,6 +102,11 @@ class UploadResponse(BaseModel):
     chunks: int
 
 
+def render_page_command(page: int, max_pixels: int = 2400) -> list[str]:
+    number = str(page)
+    return ["pdftoppm", "-f", number, "-l", number, "-scale-to", str(max_pixels), "-singlefile", "-png", "-"]
+
+
 def recognize_scan(raw: bytes, page_numbers: list[int] | None = None) -> list[str]:
     deadline = monotonic() + 120
 
@@ -120,8 +126,7 @@ def recognize_scan(raw: bytes, page_numbers: list[int] | None = None) -> list[st
         for page in pages:
             image = raw
             if page is not None:
-                number = str(page)
-                image = run(["pdftoppm", "-f", number, "-l", number, "-scale-to", "2400", "-singlefile", "-png", "-"], raw)
+                image = run(render_page_command(page), raw)
             text = run(["tesseract", "stdin", "stdout", "-l", "rus+eng"], image)
             texts.append(text.decode("utf-8"))
         return texts
@@ -158,7 +163,29 @@ def describe_image(raw: bytes) -> str:
     return description.strip()
 
 
-def extract_pdf_pages(raw: bytes) -> list[dict]:
+def parse_visual_pages(value: str) -> list[int]:
+    if not value.strip():
+        return []
+    if not re.fullmatch(r"\s*[1-9][0-9]{0,5}(?:\s*,\s*[1-9][0-9]{0,5}){0,2}\s*", value):
+        raise HTTPException(status_code=400, detail="Укажи до трёх номеров страниц через запятую, например 2, 5")
+    return list(dict.fromkeys(int(part) for part in value.split(",")))
+
+
+def describe_pdf_page(raw: bytes, page: int) -> str:
+    try:
+        image = subprocess.run(
+            render_page_command(page, max_pixels=1400), input=raw, capture_output=True, check=True, timeout=30
+        ).stdout
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=503, detail="Для PDF установи Poppler: brew install poppler") from exc
+    except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
+        raise HTTPException(status_code=400, detail=f"Не удалось отрисовать страницу {page}") from exc
+    if not image:
+        raise HTTPException(status_code=400, detail=f"Не удалось отрисовать страницу {page}")
+    return describe_image(image)
+
+
+def extract_pdf_pages(raw: bytes, visual_pages: list[int] | None = None) -> list[dict]:
     try:
         text = subprocess.run(
             ["pdftotext", "-enc", "UTF-8", "-", "-"],
@@ -178,13 +205,19 @@ def extract_pdf_pages(raw: bytes) -> list[dict]:
         raise HTTPException(status_code=400, detail="В PDF больше 2 МБ извлечённого текста")
     # Poppler завершает каждую страницу символом form feed, включая последнюю.
     contents = text.decode("utf-8").removesuffix("\f").split("\f")
+    visual_pages = visual_pages or []
+    if any(page > len(contents) for page in visual_pages):
+        raise HTTPException(status_code=400, detail=f"В PDF только {len(contents)} стр. Проверь номера страниц")
     scanned = [number for number, content in enumerate(contents, start=1) if not content.strip()]
     if scanned:
         recognized = recognize_scan(raw, scanned)
         for number, content in zip(scanned, recognized, strict=True):
             contents[number - 1] = content
-        if sum(len(content.encode("utf-8")) for content in contents) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=400, detail="В PDF больше 2 МБ извлечённого текста")
+    for page in visual_pages:
+        description = describe_pdf_page(raw, page)
+        contents[page - 1] = f"Описание страницы, составленное моделью:\n{description}\n\n{contents[page - 1]}"
+    if sum(len(content.encode("utf-8")) for content in contents) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="В PDF больше 2 МБ извлечённого текста")
 
     pages = [
         {"page": number, "text": content}
@@ -197,11 +230,16 @@ def extract_pdf_pages(raw: bytes) -> list[dict]:
 
 
 @app.post("/upload", response_model=UploadResponse)
-def upload_file(file: UploadFile) -> UploadResponse:
+def upload_file(file: UploadFile, visual_pages: str = Form(default="")) -> UploadResponse:
     extension = Path(file.filename or "").suffix.lower()
     is_image = extension in IMAGE_EXTENSIONS
     if extension not in (".txt", ".md", ".pdf") and not is_image:
         raise HTTPException(status_code=400, detail="Поддерживаются файлы .txt, .md, .pdf, .jpg, .jpeg и .png")
+    selected_pages = parse_visual_pages(visual_pages)
+    if selected_pages and extension != ".pdf":
+        raise HTTPException(status_code=400, detail="Номера страниц можно указать только для PDF")
+    if selected_pages and not VISION_MODEL:
+        raise HTTPException(status_code=503, detail="Для анализа страниц PDF настрой локальную Ollama")
 
     max_bytes = MAX_PDF_BYTES if extension == ".pdf" or is_image else MAX_UPLOAD_BYTES
     raw = file.file.read(max_bytes + 1)
@@ -209,7 +247,7 @@ def upload_file(file: UploadFile) -> UploadResponse:
         raise HTTPException(status_code=400, detail=f"file too large (max {max_bytes // 1024} KB)")
 
     if extension == ".pdf":
-        payload = {"filename": file.filename, "pages": extract_pdf_pages(raw)}
+        payload = {"filename": file.filename, "pages": extract_pdf_pages(raw, selected_pages)}
     elif is_image:
         text, = recognize_scan(raw)
         if VISION_MODEL:
