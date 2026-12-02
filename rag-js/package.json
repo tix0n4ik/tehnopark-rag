@@ -6,7 +6,8 @@
   "description": "RAG engine (chunking, embeddings, vector search, LLM) as a Node.js service behind FastAPI",
   "scripts": {
     "index": "node src/buildIndex.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "test": "node --test"
   },
   "dependencies": {
     "@huggingface/transformers": "^4.3.2",
