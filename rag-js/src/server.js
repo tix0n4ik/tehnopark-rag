@@ -19,9 +19,11 @@ const { getCorpus, CORPUS } = await import('./corpus.js');
 const { embed, warmUp } = await import('./embed.js');
 const { VectorStore } = await import('./vectorStore.js');
 const { MODEL, buildPrompt, callLLM, splitAnswerAndSources } = await import('./llm.js');
+const { splitQuestion } = await import('./questionParts.js');
 
 const PORT = Number(process.env.RAG_PORT || 3001);
 const TOP_K = 5;
+const PART_TOP_K = 3;
 const SEARCH_MODE = process.env.RAG_SEARCH_MODE || 'dense';
 if (!['dense', 'hybrid'].includes(SEARCH_MODE)) throw new Error('RAG_SEARCH_MODE must be dense or hybrid');
 
@@ -31,6 +33,16 @@ const uploads = new VectorStore();
 
 class BadRequest extends Error {}
 
+function uniqueHits(hits) {
+  const seen = new Set();
+  return hits.filter(({ source, text }) => {
+    const key = JSON.stringify([source, text]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
 async function answer(question, history, searchMode) {
   const fromUploads = uploads.size > 0;
   const store = fromUploads ? uploads : knowledgeBase;
@@ -39,23 +51,24 @@ async function answer(question, history, searchMode) {
     : corpus.topicName;
 
   const earlierQuestions = history.map((turn) => turn.question).reverse().join(' ');
-  const queries = history.length ? [question, question + '\n' + earlierQuestions] : [question];
-  const [currentVector, conversationVector] = await embed(queries);
+  const contextQueries = history.length ? [question + '\n' + earlierQuestions] : [];
+  const parts = splitQuestion(question);
+  const [currentVector, ...extraVectors] = await embed([question, ...contextQueries, ...parts]);
   const citePages = ({ source, page, text }) => ({
     source: page === undefined ? source : `${source}, стр. ${page}`,
     text,
   });
   const search = (vector, topK, query) => store.search(vector, topK, searchMode === 'hybrid' ? query : undefined).map(citePages);
   let hits = search(currentVector, TOP_K, question);
-  if (conversationVector) {
-    const contextualHits = search(conversationVector, 2, queries[1]);
-    const seen = new Set();
-    hits = [...contextualHits, ...hits].filter(({ source, text }) => {
-      const key = JSON.stringify([source, text]);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, TOP_K);
+  if (contextQueries.length) {
+    const contextualHits = search(extraVectors[0], 2, contextQueries[0]);
+    hits = uniqueHits([...contextualHits, ...hits]).slice(0, TOP_K);
+  }
+  if (parts.length) {
+    const partHits = parts.flatMap((part, index) =>
+      search(extraVectors[contextQueries.length + index], PART_TOP_K, part),
+    );
+    hits = uniqueHits([...partHits, ...hits]);
   }
 
   // 2) Generation: куски + вопрос → промпт → LLM.
