@@ -58,7 +58,8 @@ async function answer(question, history, searchMode) {
     source: page === undefined ? source : `${source}, стр. ${page}`,
     text,
   });
-  const search = (vector, topK, query) => store.search(vector, topK, searchMode === 'hybrid' ? query : undefined).map(citePages);
+  const search = (vector, topK, query, options) =>
+    store.search(vector, topK, searchMode === 'hybrid' ? query : undefined, options).map(citePages);
   let hits = search(currentVector, TOP_K, question);
   if (contextQueries.length) {
     const contextualHits = search(extraVectors[0], 2, contextQueries[0]);
@@ -66,7 +67,7 @@ async function answer(question, history, searchMode) {
   }
   if (parts.length) {
     const partHits = parts.flatMap((part, index) =>
-      search(extraVectors[contextQueries.length + index], PART_TOP_K, part),
+      search(extraVectors[contextQueries.length + index], PART_TOP_K, part, { reserveLexical: true }),
     );
     hits = uniqueHits([...partHits, ...hits]);
   }

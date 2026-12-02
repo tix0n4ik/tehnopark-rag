@@ -47,14 +47,16 @@ export class VectorStore {
     return this.items.length;
   }
 
-  search(queryVector, topK = 5, lexicalQuery) {
+  search(queryVector, topK = 5, lexicalQuery, { reserveLexical = false } = {}) {
     const ranked = this.items.map((item, index) => ({ index, score: dot(queryVector, item.vector) }))
       .sort((a, b) => b.score - a.score);
+    let bestLexicalIndex;
 
     if (lexicalQuery) {
       this.#bm25 ??= new BM25(this.items.map((item) => item.text));
       const lexical = this.#bm25.rank(lexicalQuery);
       if (lexical.length) {
+        [bestLexicalIndex] = lexical;
         // Reciprocal Rank Fusion объединяет позиции, поскольку шкалы BM25 и cosine различаются.
         const reciprocalRank = (index) => 1 / (60 + index + 1);
         const lexicalScores = new Map(lexical.map((index, rank) => [index, reciprocalRank(rank)]));
@@ -65,7 +67,13 @@ export class VectorStore {
       }
     }
 
-    return ranked.slice(0, topK).map(({ index, score }) => {
+    const hits = ranked.slice(0, topK);
+    if (reserveLexical && hits.length && bestLexicalIndex !== undefined &&
+      !hits.some(({ index }) => index === bestLexicalIndex)) {
+      hits[hits.length - 1] = ranked.find(({ index }) => index === bestLexicalIndex);
+    }
+
+    return hits.map(({ index, score }) => {
       const { text, source, page } = this.items[index];
       return { text, source, page, score };
     });
