@@ -21,31 +21,33 @@ export function buildPrompt(topic, context, question, history = []) {
 
 Пиши живым, простым языком. Начинай с прямого ответа, затем добавь пару деталей, если они помогают понять главное. В уточнениях продолжай мысль собеседника и избегай повторов. Если в источнике есть оговорка вроде «вероятно» или «считается», сохрани её. Избегай канцелярита, дежурных вступлений и лишних вопросов в конце.
 
-Если в вопросе несколько частей, ответь на каждую. Если для какой-то части данных нет, скажи об этом отдельно.
+Отвечай на языке вопроса, если пользователь не попросил другой язык. Если в вопросе несколько частей, ответь на каждую. Если для какой-то части данных нет, скажи об этом отдельно. Если спрашивают разницу между числами, проверь вычитание и укажи исходные значения.
 
 Текст (номер источника указан в квадратных скобках):
 ${context}
 
 ${conversation}Вопрос: ${question}
 
-Сначала дай ответ. Затем, с новой строки, напиши "${CITATION_MARKER}" и перечисли через запятую только номера источников, на которых основан ответ. Пиши числа без скобок и названий, например: "${CITATION_MARKER} 1, 2". Если ответа не нашлось, напиши "${CITATION_MARKER} нет".
+После полного ответа добавь ровно одну строку "${CITATION_MARKER}" и перечисли через запятую только номера источников, на которых основан ответ. Пиши числа без скобок и названий, например: "${CITATION_MARKER} 1, 2". Если ответа не нашлось, напиши "${CITATION_MARKER} нет".
 
 Ответ:`;
 }
 
-// Отрезаем строку "ИСПОЛЬЗОВАНО: ..." и оставляем из найденных источников
-// только те, что модель реально назвала, — чтобы не показывать все 5 найденных.
+// Убираем служебные строки и показываем только явно указанные источники.
 export function splitAnswerAndSources(raw, available) {
-  const idx = raw.lastIndexOf(CITATION_MARKER);
-  if (idx === -1) return { answer: raw.trim(), sources: [...new Set(available)] };
-  const cited = raw.slice(idx + CITATION_MARKER.length).trim();
-  const sourceNumbers = new Set(
-    cited.split(',').map((item) => item.trim().match(/^(?:([1-9]\d*)|\[([1-9]\d*)\])\.?$/))
-      .filter(Boolean)
-      .map((match) => Number(match[1] ?? match[2])),
-  );
+  const text = !raw.includes('\n') && /\\n[ \t]*(?:\*\*)?ИСПОЛЬЗОВАНО:/i.test(raw)
+    ? raw.replaceAll('\\n', '\n')
+    : raw;
+  const sourceNumbers = new Set();
+  const answer = text.replace(/^[ \t]*(?:\*\*)?ИСПОЛЬЗОВАНО:[ \t]*(.*)$(?:\r?\n)?/gim, (_, cited) => {
+    for (const item of cited.replaceAll('**', '').split(',')) {
+      const match = item.trim().match(/^(?:([1-9]\d*)|\[([1-9]\d*)\])\.?$/);
+      if (match) sourceNumbers.add(Number(match[1] ?? match[2]));
+    }
+    return '';
+  });
   return {
-    answer: raw.slice(0, idx).trim(),
+    answer: answer.trim(),
     sources: available.filter((_, index) => sourceNumbers.has(index + 1)),
   };
 }
