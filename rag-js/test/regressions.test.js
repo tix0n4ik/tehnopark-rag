@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { splitAnswerAndSources } from '../src/llm.js';
+import { callLLM, splitAnswerAndSources } from '../src/llm.js';
 import { VectorStore } from '../src/vectorStore.js';
 
 test('резервируется последнее место для лучшего BM25 вне гибридного топа', () => {
@@ -59,4 +59,18 @@ test('метки фактов дополняют итоговый список �
     answer: 'Факт. Число [1].',
     sources: ['b'],
   });
+});
+
+test('исчерпание дневной квоты OpenRouter не повторяет запрос', async (context) => {
+  const key = process.env.OPENROUTER_API_KEY;
+  process.env.OPENROUTER_API_KEY = 'test-key';
+  context.after(() => {
+    if (key === undefined) delete process.env.OPENROUTER_API_KEY;
+    else process.env.OPENROUTER_API_KEY = key;
+  });
+  const fetchMock = context.mock.method(globalThis, 'fetch', async () => Response.json({
+    error: { message: 'Rate limit exceeded: free-models-per-day.' },
+  }, { status: 429 }));
+  await assert.rejects(callLLM('Проверочный вопрос'), /Дневной лимит бесплатных запросов OpenRouter исчерпан/);
+  assert.equal(fetchMock.mock.callCount(), 1);
 });

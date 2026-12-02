@@ -67,6 +67,7 @@ export async function callLLM(prompt) {
     const last = attempt === MAX_RETRIES;
 
     let resp;
+    let body;
     try {
       resp = await fetch(OPENROUTER_URL, {
         method: 'POST',
@@ -74,6 +75,7 @@ export async function callLLM(prompt) {
         body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: prompt }] }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      body = await resp.text();
     } catch (err) {
       const codes = [err.cause?.code, ...(err.cause?.errors ?? []).map((error) => error.code)].filter(Boolean);
       const reason = [...new Set(codes)].join(', ') || err.name;
@@ -83,13 +85,16 @@ export async function callLLM(prompt) {
       continue;
     }
 
+    if (resp.status === 429 && body.includes('free-models-per-day')) {
+      throw new Error('Дневной лимит бесплатных запросов OpenRouter исчерпан');
+    }
+
     if (RETRYABLE.has(resp.status) && !last) {
       console.log(`  OpenRouter ${resp.status}, retrying in ${wait / 1000}s (${attempt}/${MAX_RETRIES})`);
       await sleep(wait);
       continue;
     }
 
-    const body = await resp.text();
     let data;
     try {
       data = JSON.parse(body);
