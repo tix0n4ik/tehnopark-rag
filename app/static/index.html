@@ -359,13 +359,22 @@
   }
 
   async function doRemove(name) {
-    const resp = await fetch('/remove', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filename: name }),
-    });
-    if (resp.ok) clearHistory();
-    await loadStatus();
+    uploadErrorEl.hidden = true;
+    try {
+      const resp = await fetch('/remove', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filename: name }),
+      });
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      clearHistory();
+      currentFiles = currentFiles.filter((file) => file !== name);
+      renderAttachment();
+      await loadStatus().catch(() => {});
+    } catch (err) {
+      uploadErrorEl.textContent = 'Ошибка удаления: ' + err.message;
+      uploadErrorEl.hidden = false;
+    }
   }
 
   function choosePdfPages() {
@@ -410,12 +419,14 @@
       const data = await resp.json();
       if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
       clearHistory();
+      if (!currentFiles.includes(data.filename)) currentFiles = [...currentFiles, data.filename];
     } catch (err) {
       uploadErrorEl.textContent = 'Ошибка загрузки: ' + err.message;
       uploadErrorEl.hidden = false;
     } finally {
       loadingFilename = null;
-      await loadStatus();
+      renderAttachment();
+      await loadStatus().catch(() => {});
     }
   });
 
