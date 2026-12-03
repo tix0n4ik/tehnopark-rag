@@ -3,6 +3,7 @@ venv/
 __pycache__/
 *.pyc
 .env
+.ollama/
 chroma_db/
 *.egg-info/
 .DS_Store

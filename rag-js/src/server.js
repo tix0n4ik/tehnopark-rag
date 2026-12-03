@@ -25,7 +25,7 @@ const { splitQuestion } = await import('./questionParts.js');
 const PORT = Number(process.env.RAG_PORT || 3001);
 const TOP_K = 5;
 const PART_TOP_K = 3;
-const SEARCH_MODE = process.env.RAG_SEARCH_MODE || 'dense';
+const SEARCH_MODE = process.env.RAG_SEARCH_MODE || 'hybrid';
 if (!['dense', 'hybrid'].includes(SEARCH_MODE)) throw new Error('RAG_SEARCH_MODE must be dense or hybrid');
 
 const corpus = getCorpus();
