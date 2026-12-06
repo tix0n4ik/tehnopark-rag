@@ -4,6 +4,7 @@ __pycache__/
 *.pyc
 .env
 .ollama/
+.rag-storage/
 chroma_db/
 *.egg-info/
 .DS_Store

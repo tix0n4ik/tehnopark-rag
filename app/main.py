@@ -3,15 +3,20 @@ import json
 import os
 import re
 import subprocess
+from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import monotonic
 from typing import Literal
+from uuid import UUID
 
 import requests
 from dotenv import dotenv_values
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+
+from . import chats
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
 MAX_PDF_BYTES = 10 * 1024 * 1024
@@ -229,8 +234,7 @@ def extract_pdf_pages(raw: bytes, visual_pages: list[int] | None = None) -> list
     return pages
 
 
-@app.post("/upload", response_model=UploadResponse)
-def upload_file(file: UploadFile, visual_pages: str = Form(default="")) -> UploadResponse:
+def prepare_upload(file: UploadFile, visual_pages: str) -> tuple[dict, bytes | None]:
     extension = Path(file.filename or "").suffix.lower()
     is_image = extension in IMAGE_EXTENSIONS
     if extension not in (".txt", ".md", ".pdf") and not is_image:
@@ -247,7 +251,7 @@ def upload_file(file: UploadFile, visual_pages: str = Form(default="")) -> Uploa
         raise HTTPException(status_code=400, detail=f"file too large (max {max_bytes // 1024} KB)")
 
     if extension == ".pdf":
-        payload = {"filename": file.filename, "pages": extract_pdf_pages(raw, selected_pages)}
+        return {"filename": file.filename, "pages": extract_pdf_pages(raw, selected_pages)}, raw
     elif is_image:
         text, = recognize_scan(raw)
         if VISION_MODEL:
@@ -265,6 +269,12 @@ def upload_file(file: UploadFile, visual_pages: str = Form(default="")) -> Uploa
             raise HTTPException(status_code=400, detail="file must be UTF-8 text") from exc
         payload = {"filename": file.filename, "text": text}
 
+    return payload, None
+
+
+@app.post("/upload", response_model=UploadResponse)
+def upload_file(file: UploadFile, visual_pages: str = Form(default="")) -> UploadResponse:
+    payload, _ = prepare_upload(file, visual_pages)
     result = request_rag("POST", "/ingest", payload, timeout=600)
     return UploadResponse(**result)
 
@@ -296,6 +306,147 @@ class RemoveRequest(BaseModel):
 @app.post("/remove")
 def remove(request: RemoveRequest) -> dict[str, str]:
     return request_rag("POST", "/remove", {"filename": request.filename})
+
+
+class ChatSettings(BaseModel):
+    search_mode: Literal["dense", "hybrid"] | None = None
+
+
+class ChatQuestion(BaseModel):
+    question: str = Field(max_length=8000)
+
+
+def existing_chat(chat_id: str) -> dict:
+    chat = chats.get_chat(chat_id)
+    if chat is None:
+        raise HTTPException(status_code=404, detail="Беседа не найдена")
+    return chat
+
+
+def chat_status(chat_id: str) -> dict:
+    return request_rag("GET", f"/status?chat_id={chat_id}") | {"vision_enabled": bool(VISION_MODEL)}
+
+
+def original_pdf(chat_id: str, filename: str) -> Path:
+    digest = sha256(filename.encode("utf-8")).hexdigest()
+    return chats.STORAGE / "pdf" / chat_id / f"{digest}.pdf"
+
+
+def visual_context(payload: dict, filenames: list[str]) -> list[dict]:
+    if not VISION_MODEL:
+        return []
+    originals = {
+        name: original_pdf(payload["chat_id"], name)
+        for name in filenames if Path(name).suffix.lower() == ".pdf"
+    }
+    originals = {name: path for name, path in originals.items() if path.is_file()}
+    if not originals:
+        return []
+    try:
+        result = request_rag("POST", "/pdf-candidates", payload | {"files": list(originals)}, timeout=30)
+    except HTTPException:
+        return []
+    context = []
+    for candidate in result["pages"][:2]:
+        filename, page = candidate["source"], candidate["page"]
+        try:
+            description = describe_pdf_page(originals[filename].read_bytes(), page)
+        except (HTTPException, OSError):
+            continue
+        context.append({"source": filename, "page": page, "text": description})
+    return context
+
+
+@app.get("/api/chats")
+def list_chats() -> list[dict]:
+    return chats.list_chats()
+
+
+@app.post("/api/chats", status_code=201)
+def create_chat(settings: ChatSettings) -> dict:
+    return chats.create_chat(settings.search_mode)
+
+
+@app.get("/api/chats/{chat_id}")
+def get_chat(chat_id: UUID) -> dict:
+    key = str(chat_id)
+    chat = existing_chat(key)
+    return chat | {"turns": chats.list_turns(key), "status": chat_status(key)}
+
+
+@app.get("/api/chats/{chat_id}/status")
+def get_chat_status(chat_id: UUID) -> dict:
+    key = str(chat_id)
+    existing_chat(key)
+    return chat_status(key)
+
+
+@app.patch("/api/chats/{chat_id}/settings")
+def update_chat_settings(chat_id: UUID, settings: ChatSettings) -> dict:
+    key = str(chat_id)
+    with chats.chat_lock(key):
+        chat = existing_chat(key)
+        if settings.search_mode is not None:
+            chats.set_mode(key, settings.search_mode)
+            chat["search_mode"] = settings.search_mode
+        return chat
+
+
+@app.post("/api/chats/{chat_id}/ask")
+def ask_in_chat(chat_id: UUID, request: ChatQuestion) -> dict:
+    question = request.question.strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="Введи вопрос")
+    key = str(chat_id)
+    with chats.chat_lock(key):
+        chat = existing_chat(key)
+        status = chat_status(key)
+        revision = status["attachment_revision"]
+        payload = {
+            "chat_id": key,
+            "question": question,
+            "history": chats.recent_history(key, revision),
+            "search_mode": chat["search_mode"] or status["search_mode"],
+        }
+        visual = visual_context(payload, status.get("files", []))
+        if visual:
+            payload["visual_context"] = visual
+        response = AskResponse(**request_rag("POST", "/ask", payload, timeout=480))
+        return chats.save_turn(key, question, response.answer, response.sources, revision)
+
+
+@app.post("/api/chats/{chat_id}/upload", response_model=UploadResponse)
+def upload_to_chat(chat_id: UUID, file: UploadFile, visual_pages: str = Form(default="")) -> UploadResponse:
+    key = str(chat_id)
+    with chats.chat_lock(key):
+        existing_chat(key)
+        payload, pdf_original = prepare_upload(file, visual_pages)
+        payload["chat_id"] = key
+        if pdf_original is None:
+            return UploadResponse(**request_rag("POST", "/ingest", payload, timeout=600))
+        destination = original_pdf(key, payload["filename"])
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=destination.parent, delete=False) as staged:
+            temporary = Path(staged.name)
+            try:
+                staged.write(pdf_original)
+                staged.close()
+                result = UploadResponse(**request_rag("POST", "/ingest", payload, timeout=600))
+                temporary.replace(destination)
+                return result
+            finally:
+                temporary.unlink(missing_ok=True)
+
+
+@app.post("/api/chats/{chat_id}/remove")
+def remove_from_chat(chat_id: UUID, request: RemoveRequest) -> dict[str, str]:
+    key = str(chat_id)
+    with chats.chat_lock(key):
+        existing_chat(key)
+        result = request_rag("POST", "/remove", {"chat_id": key, "filename": request.filename})
+        if Path(request.filename).suffix.lower() == ".pdf":
+            original_pdf(key, request.filename).unlink(missing_ok=True)
+        return result
 
 
 # Mounted last so it doesn't shadow the API routes above.

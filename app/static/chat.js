@@ -1,0 +1,387 @@
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const questionInput = $('question');
+const transcript = $('chat');
+const fileInput = $('file-input');
+const hybrid = $('hybrid-search');
+const main = document.querySelector('.main');
+const chatList = $('chat-list');
+const historyToggle = $('history-toggle');
+const attachmentMenu = document.querySelector('.attachment-menu');
+const attachmentSummary = attachmentMenu.querySelector('summary');
+const form = $('ask-form');
+const chatPath = (id, suffix = '') => '/api/chats/' + encodeURIComponent(id) + suffix;
+
+let chatIndex = [];
+let current = null;
+let defaultStatus = null;
+let draftMode = null;
+let busy = true;
+let pendingQuestion = '';
+let uploading = '';
+let dragDepth = 0;
+
+function element(tag, className, value) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (value !== undefined) node.textContent = value;
+  return node;
+}
+
+async function api(url, method = 'GET', body) {
+  const options = { method };
+  if (body instanceof FormData) options.body = body;
+  else if (body !== undefined) {
+    options.headers = { 'Content-Type': 'application/json' };
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(typeof data?.detail === 'string' ? data.detail : 'Ошибка сервера (' + response.status + ')');
+  return data;
+}
+
+function showNotice(message = '') {
+  $('upload-error').textContent = message;
+  $('upload-error').hidden = !message;
+}
+
+function mode() {
+  return current?.search_mode || draftMode || current?.status?.search_mode || defaultStatus?.search_mode || 'hybrid';
+}
+
+function renderChatList() {
+  chatList.replaceChildren();
+  $('new-chat').disabled = busy || !current;
+  for (const chat of chatIndex) {
+    const button = element('button', null, chat.title);
+    button.type = 'button';
+    button.title = chat.title;
+    button.disabled = busy;
+    if (chat.id === current?.id) button.setAttribute('aria-current', 'true');
+    button.addEventListener('click', () => selectChat(chat.id));
+    chatList.append(button);
+  }
+}
+
+function renderAttachments() {
+  const list = $('attachment');
+  list.replaceChildren();
+  for (const name of current?.status?.files || []) {
+    const chip = element('div', 'file-chip');
+    const label = element('span', 'file-chip-name', name);
+    label.title = name;
+    const remove = element('button');
+    remove.type = 'button';
+    remove.disabled = busy;
+    remove.setAttribute('aria-label', 'Убрать файл ' + name);
+    remove.textContent = '×';
+    remove.addEventListener('click', () => removeFile(name));
+    chip.append(label, remove);
+    list.append(chip);
+  }
+  if (uploading) list.append(element('div', 'file-chip', uploading));
+}
+
+function renderAnswer(node, text) {
+  let offset = 0;
+  for (const match of text.matchAll(/`([^`\n]+)`|\*\*([^*\n]+)\*\*/g)) {
+    node.append(text.slice(offset, match.index));
+    node.append(match[1] === undefined ? element('strong', null, match[2]) : element('code', null, match[1]));
+    offset = match.index + match[0].length;
+  }
+  node.append(text.slice(offset));
+}
+
+function appendTurn(turn) {
+  transcript.append(element('div', 'msg user', turn.question));
+  const assistant = element('div', 'msg assistant');
+  renderAnswer(assistant, turn.answer);
+  if (turn.sources.length) {
+    const sources = element('div', 'sources');
+    sources.append('Источники');
+    const list = element('ul');
+    for (const source of new Set(turn.sources)) {
+      list.append(element('li', null, source));
+    }
+    sources.append(list);
+    assistant.append(sources);
+  }
+  transcript.append(assistant);
+}
+
+function renderTranscript() {
+  transcript.replaceChildren();
+  for (const turn of current?.turns || []) appendTurn(turn);
+  if (pendingQuestion) {
+    transcript.append(element('div', 'msg user', pendingQuestion), element('div', 'msg pending', 'Ищу ответ…'));
+  }
+  transcript.scrollTop = transcript.scrollHeight;
+}
+
+function updateSubmit() {
+  $('submit-btn').disabled = busy || !questionInput.value.trim();
+}
+
+function renderControls() {
+  const status = current?.status || defaultStatus;
+  updateSubmit();
+  hybrid.disabled = busy;
+  attachmentSummary.setAttribute('aria-disabled', String(busy));
+  $('pdf-manual').hidden = !status?.vision_enabled;
+  if (busy) attachmentMenu.open = false;
+  hybrid.checked = mode() === 'hybrid';
+  $('model-label').textContent = status?.model ? 'Модель: ' + status.model : '';
+  renderChatList();
+  renderAttachments();
+}
+
+async function updateIndex() {
+  chatIndex = await api('/api/chats');
+}
+
+async function selectChat(id) {
+  if (busy) return;
+  historyToggle.setAttribute('aria-expanded', 'false');
+  if (current?.id === id) return;
+  busy = true;
+  showNotice();
+  renderControls();
+  try {
+    current = id ? await api(chatPath(id)) : null;
+    draftMode = null;
+    localStorage.setItem('tehnopark.activeChat', id || 'new');
+    questionInput.value = '';
+    updateSubmit();
+    renderTranscript();
+  } catch (error) {
+    showNotice(error.message);
+  } finally {
+    busy = false;
+    renderControls();
+  }
+}
+
+async function ensureChat() {
+  if (current) return;
+  const chat = await api('/api/chats', 'POST', { search_mode: mode() });
+  current = { ...chat, turns: [], status: { ...defaultStatus, files: [] } };
+  chatIndex.unshift(chat);
+  localStorage.setItem('tehnopark.activeChat', chat.id);
+  renderControls();
+}
+
+function choosePdfPages(filename) {
+  const dialog = $('pdf-options');
+  $('pdf-pages-label').textContent = 'Страницы с графиками или схемами · ' + filename;
+  $('pdf-pages').value = '';
+  return new Promise((resolve) => {
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    function complete(value) {
+      listeners.abort();
+      dialog.close();
+      resolve(value);
+    }
+    dialog.addEventListener('submit', (event) => {
+      event.preventDefault();
+      complete($('pdf-pages').value.trim());
+    }, options);
+    dialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      complete(null);
+    }, options);
+    $('cancel-pdf-upload').addEventListener('click', () => complete(null), options);
+    dialog.showModal();
+  });
+}
+
+async function uploadFiles(files, choosePages = false) {
+  if (busy || !files.length) return;
+  busy = true;
+  showNotice();
+  renderControls();
+  const errors = [];
+  try {
+    for (const [index, file] of files.entries()) {
+      if (!/\.(pdf|txt|md|jpe?g|png)$/i.test(file.name)) {
+        errors.push('Формат файла «' + file.name + '» не поддерживается.');
+        continue;
+      }
+      try {
+        const pages = choosePages && /\.pdf$/i.test(file.name) ? await choosePdfPages(file.name) : '';
+        if (pages === null) continue;
+        await ensureChat();
+        uploading = 'Загрузка ' + (index + 1) + ' из ' + files.length + ' · ' + file.name;
+        renderAttachments();
+        const data = new FormData();
+        data.append('file', file);
+        if (pages) data.append('visual_pages', pages);
+        const uploaded = await api(chatPath(current.id, '/upload'), 'POST', data);
+        current.status.files = [...new Set([...(current.status.files || []), uploaded.filename])];
+      } catch (error) {
+        errors.push(file.name + ': ' + error.message);
+      }
+    }
+  } finally {
+    uploading = '';
+    busy = false;
+    showNotice(errors.join('\n'));
+    renderControls();
+  }
+}
+
+async function removeFile(name) {
+  if (!current || busy) return;
+  busy = true;
+  showNotice();
+  renderControls();
+  try {
+    await api(chatPath(current.id, '/remove'), 'POST', { filename: name });
+    current.status.files = current.status.files.filter((file) => file !== name);
+  } catch (error) {
+    showNotice('Ошибка удаления: ' + error.message);
+  } finally {
+    busy = false;
+    renderControls();
+  }
+}
+
+async function submit(event) {
+  event.preventDefault();
+  const question = questionInput.value.trim();
+  if (!question || busy) return;
+  busy = true;
+  pendingQuestion = question;
+  questionInput.value = '';
+  updateSubmit();
+  showNotice();
+  renderControls();
+  renderTranscript();
+  try {
+    await ensureChat();
+    current.status = await api(chatPath(current.id, '/status'));
+    renderAttachments();
+    const turn = await api(chatPath(current.id, '/ask'), 'POST', { question });
+    current.turns.push(turn);
+    try {
+      await updateIndex();
+      current.title = chatIndex.find((chat) => chat.id === current.id)?.title || current.title;
+    } catch (error) {
+      showNotice('Ответ сохранён. История обновится при перезагрузке страницы.');
+    }
+  } catch (error) {
+    questionInput.value = question;
+    showNotice('Ошибка ответа: ' + error.message);
+  } finally {
+    pendingQuestion = '';
+    busy = false;
+    updateSubmit();
+    renderControls();
+    renderTranscript();
+    questionInput.focus();
+  }
+}
+
+attachmentSummary.addEventListener('click', (event) => {
+  if (busy) event.preventDefault();
+});
+for (const option of attachmentMenu.querySelectorAll('[data-accept]')) {
+  option.addEventListener('click', () => {
+    if (busy) return;
+    attachmentMenu.open = false;
+    fileInput.accept = option.dataset.accept;
+    fileInput.dataset.choosePages = String(option.id === 'pdf-manual');
+    fileInput.click();
+  });
+}
+fileInput.addEventListener('change', () => {
+  const files = Array.from(fileInput.files);
+  fileInput.value = '';
+  uploadFiles(files, fileInput.dataset.choosePages === 'true');
+});
+
+const hasFiles = (event) => event.dataTransfer?.types.includes('Files');
+for (const type of ['dragover', 'drop']) {
+  window.addEventListener(type, (event) => {
+    if (hasFiles(event)) event.preventDefault();
+  });
+}
+main.addEventListener('dragenter', (event) => {
+  if (!hasFiles(event) || busy) return;
+  dragDepth += 1;
+  form.classList.add('dragging');
+});
+main.addEventListener('dragleave', (event) => {
+  if (!hasFiles(event)) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (!dragDepth) form.classList.remove('dragging');
+});
+window.addEventListener('drop', (event) => {
+  dragDepth = 0;
+  form.classList.remove('dragging');
+  if (hasFiles(event) && main.contains(event.target)) uploadFiles(Array.from(event.dataTransfer.files));
+});
+
+hybrid.addEventListener('change', async () => {
+  const chosen = hybrid.checked ? 'hybrid' : 'dense';
+  if (!current) {
+    draftMode = chosen;
+    return;
+  }
+  busy = true;
+  showNotice();
+  renderControls();
+  try {
+    const saved = await api(chatPath(current.id, '/settings'), 'PATCH', { search_mode: chosen });
+    current.search_mode = saved.search_mode;
+  } catch (error) {
+    showNotice(error.message);
+  } finally {
+    busy = false;
+    renderControls();
+  }
+});
+const theme = $('theme');
+const storedTheme = localStorage.getItem('tehnopark.theme');
+if (['system', 'light', 'dark'].includes(storedTheme)) theme.value = storedTheme;
+document.documentElement.dataset.theme = theme.value;
+theme.addEventListener('change', () => {
+  document.documentElement.dataset.theme = theme.value;
+  localStorage.setItem('tehnopark.theme', theme.value);
+});
+$('new-chat').addEventListener('click', () => selectChat(null));
+historyToggle.addEventListener('click', () => {
+  historyToggle.setAttribute('aria-expanded', String(historyToggle.getAttribute('aria-expanded') === 'false'));
+});
+form.addEventListener('submit', submit);
+questionInput.addEventListener('input', updateSubmit);
+for (const menu of document.querySelectorAll('.settings')) {
+  document.addEventListener('click', (event) => {
+    if (!menu.contains(event.target)) menu.open = false;
+  });
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && menu.open) {
+      menu.open = false;
+      menu.querySelector('summary').focus();
+    }
+  });
+}
+
+(async () => {
+  try {
+    const [status] = await Promise.all([api('/status'), updateIndex()]);
+    defaultStatus = status;
+    const saved = localStorage.getItem('tehnopark.activeChat');
+    const active = chatIndex.find((chat) => chat.id === saved) || (saved !== 'new' ? chatIndex[0] : null);
+    if (active) current = await api(chatPath(active.id));
+  } catch (error) {
+    showNotice('Не удалось открыть чат: ' + error.message);
+  } finally {
+    busy = false;
+    renderControls();
+    renderTranscript();
+    updateSubmit();
+  }
+})();

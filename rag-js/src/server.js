@@ -1,13 +1,11 @@
 // RAG-сервис на Node.js. Его вызывает FastAPI (код/app/main.py), браузер сюда
 // напрямую не ходит. Слушает только 127.0.0.1 — снаружи недоступен.
 //
-// Два хранилища:
-//  - база знаний (корпус статей) — грузится из index/<корпус>.json;
-//  - загруженные пользователем файлы — в памяти, пропадают при перезапуске
-//    (однопользовательское демо, как было в Python-версии).
-// Если загружен хотя бы один файл, вопросы идут по файлам, иначе — по базе знаний.
+// База знаний загружается из index/<корпус>.json. Вложения бесед
+// индексируются отдельно и сохраняются локально. Старый API использует память.
 
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
@@ -25,6 +23,10 @@ const { splitQuestion } = await import('./questionParts.js');
 const PORT = Number(process.env.RAG_PORT || 3001);
 const TOP_K = 5;
 const PART_TOP_K = 3;
+const GREETING = /^(?:привет|приветствую|здравствуй(?:те)?|доброе утро|добрый (?:день|вечер))[.!?,…\s]*$/iu;
+const VISUAL_TERMS = /(?:график|диаграмм|рисунок|рисунке|рисунка|иллюстрац|схем|chart|diagram|figure)/iu;
+const CAPTION_START = /(?:^|\n)[ \t]*(?:рис(?:унок)?\.?|график|диаграмма|схема|fig(?:ure)?\.?|chart)[ \t]*(?:\d|[:–—])/iu;
+const CAPTION_END = /[:–—][ \t]*(?:chart|diagram|график|диаграмма)[ \t]*(?=\r?\n|$)/iu;
 const SEARCH_MODE = process.env.RAG_SEARCH_MODE || 'hybrid';
 if (!['dense', 'hybrid'].includes(SEARCH_MODE)) throw new Error('RAG_SEARCH_MODE must be dense or hybrid');
 
@@ -32,8 +34,30 @@ const corpus = getCorpus();
 const knowledgeBase = VectorStore.load(corpus.indexFile);
 const uploads = new VectorStore();
 let attachmentRevision = randomUUID();
+const attachmentDirectory = path.join(
+  process.env.RAG_STORAGE_DIR || fileURLToPath(new URL('../../.rag-storage/', import.meta.url)), 'attachments',
+);
 
 class BadRequest extends Error {}
+
+function getUploads(chatId) {
+  if (chatId === undefined) return { store: uploads, revision: attachmentRevision };
+  if (typeof chatId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(chatId)) {
+    throw new BadRequest('invalid chat id');
+  }
+  const file = path.join(attachmentDirectory, `${chatId}.json`);
+  const stat = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+  return {
+    file,
+    store: stat ? VectorStore.load(file) : new VectorStore(),
+    revision: stat ? `${CORPUS}:${stat.ino}:${stat.mtimeNs}` : `corpus:${CORPUS}`,
+  };
+}
+
+function saveUploads({ file, store }) {
+  if (file) store.save(file);
+  else attachmentRevision = randomUUID();
+}
 
 function uniqueHits(hits) {
   const seen = new Set();
@@ -45,11 +69,18 @@ function uniqueHits(hits) {
   });
 }
 
-async function answer(question, history, searchMode) {
-  const fromUploads = uploads.size > 0;
-  const store = fromUploads ? uploads : knowledgeBase;
+async function answer(question, history, searchMode, attachments, visualContext) {
+  if (GREETING.test(question)) {
+    return {
+      answer: 'Привет! Можешь задать вопрос по базе знаний или прикрепить файл.',
+      sources: [],
+    };
+  }
+
+  const fromUploads = attachments.size > 0;
+  const store = fromUploads ? attachments : knowledgeBase;
   const topic = fromUploads
-    ? `загруженные файлы: ${uploads.sources().map((f) => `«${f}»`).join(', ')}`
+    ? `загруженные файлы: ${attachments.sources().map((f) => `«${f}»`).join(', ')}`
     : corpus.topicName;
 
   const earlierQuestions = history.map((turn) => turn.question).reverse().join(' ');
@@ -73,6 +104,11 @@ async function answer(question, history, searchMode) {
     );
     hits = uniqueHits([...partHits, ...hits]);
   }
+  hits = [
+    ...visualContext.map(({ source, page, text }) =>
+      citePages({ source, page, text: `Описание страницы, составленное моделью:\n${text}` })),
+    ...hits,
+  ];
 
   // 2) Generation: куски + вопрос → промпт → LLM.
   const sources = [...new Set(hits.map((hit) => hit.source))];
@@ -90,28 +126,60 @@ app.use(express.json({ limit: '13mb' }));
 app.get('/health', (req, res) => res.json({ status: 'ok' }));
 
 app.get('/status', (req, res) => {
+  const { store, revision } = getUploads(req.query.chat_id);
   res.json({
-    mode: uploads.size > 0 ? 'upload' : 'corpus',
-    files: uploads.sources(),
+    mode: store.size > 0 ? 'upload' : 'corpus',
+    files: store.sources(),
     model: MODEL,
     search_mode: SEARCH_MODE,
-    attachment_revision: attachmentRevision,
+    attachment_revision: revision,
   });
 });
 
+app.post('/pdf-candidates', async (req, res) => {
+  const { question, history = [], files, chat_id: chatId } = req.body ?? {};
+  if (typeof question !== 'string' || !Array.isArray(files)) throw new BadRequest('invalid PDF candidate request');
+  if (GREETING.test(question)) return res.json({ pages: [] });
+  const { store } = getUploads(chatId);
+  const earlier = history.slice(-1).map(({ question }) => question).join(' ');
+  const query = [question, earlier].filter(Boolean).join('\n');
+  const explicit = VISUAL_TERMS.test(query);
+  const [vector] = await embed([query]);
+  const allowed = new Set(files);
+  const pages = [];
+  const seen = new Set();
+  const ranked = store.search(vector, store.size, query)
+    .filter(({ source, page }) => allowed.has(source) && page !== undefined);
+  const captions = ranked.slice(0, 12).filter(({ text }) => CAPTION_START.test(text) || CAPTION_END.test(text));
+  const chosen = captions.length || !explicit ? captions : ranked.slice(0, TOP_K);
+  const described = new Set(ranked.filter(({ text }) => text.startsWith('Описание страницы, составленное моделью:'))
+    .map(({ source, page }) => JSON.stringify([source, page])));
+  for (const { source, page } of chosen) {
+    const key = JSON.stringify([source, page]);
+    if (seen.has(key) || described.has(key)) continue;
+    pages.push({ source, page });
+    seen.add(key);
+    if (pages.length === 2) break;
+  }
+  res.json({ pages });
+});
+
 app.post('/ask', async (req, res) => {
-  const { question, history = [], search_mode: searchMode = SEARCH_MODE } = req.body ?? {};
+  const { question, history = [], search_mode: searchMode = SEARCH_MODE, chat_id: chatId, visual_context: visualContext = [] } = req.body ?? {};
   if (typeof question !== 'string' || !question.trim()) throw new BadRequest('question must not be empty');
   if (!['dense', 'hybrid'].includes(searchMode)) throw new BadRequest('invalid search mode');
   if (!Array.isArray(history) || history.length > 4 || history.some((turn) =>
     typeof turn?.question !== 'string' || turn.question.length > 1000 ||
     typeof turn.answer !== 'string' || turn.answer.length > 2000
   )) throw new BadRequest('invalid chat history');
-  res.json(await answer(question.trim(), history, searchMode));
+  if (!Array.isArray(visualContext) || visualContext.length > 2 || visualContext.some((item) =>
+    typeof item?.source !== 'string' || !Number.isSafeInteger(item.page) || item.page < 1 || typeof item.text !== 'string'
+  )) throw new BadRequest('invalid visual context');
+  res.json(await answer(question.trim(), history, searchMode, getUploads(chatId).store, visualContext));
 });
 
 app.post('/ingest', async (req, res) => {
-  const { filename, text, pages } = req.body ?? {};
+  const { filename, text, pages, chat_id: chatId } = req.body ?? {};
   if (typeof filename !== 'string' || !filename) throw new BadRequest('filename is required');
 
   const sections = pages === undefined ? [{ text }] : pages;
@@ -126,18 +194,20 @@ app.post('/ingest', async (req, res) => {
   if (!pieces.length) throw new BadRequest('file has no extractable text');
 
   const vectors = await embed(pieces.map((piece) => piece.text));
-  uploads.removeSource(filename); // повторная загрузка того же файла заменяет старую версию
-  uploads.add(pieces.map((piece, i) => ({
+  const attachments = getUploads(chatId);
+  attachments.store.removeSource(filename);
+  attachments.store.add(pieces.map((piece, i) => ({
     ...piece, id: `${filename}::${i}`, source: filename, chunkIndex: i, vector: vectors[i],
   })));
-  attachmentRevision = randomUUID();
+  saveUploads(attachments);
   res.json({ filename, chunks: pieces.length });
 });
 
 app.post('/remove', (req, res) => {
-  const previousSize = uploads.size;
-  uploads.removeSource(req.body?.filename);
-  if (uploads.size !== previousSize) attachmentRevision = randomUUID();
+  const attachments = getUploads(req.body?.chat_id);
+  const previousSize = attachments.store.size;
+  attachments.store.removeSource(req.body?.filename);
+  if (attachments.store.size !== previousSize) saveUploads(attachments);
   res.json({ status: 'ok' });
 });
 
