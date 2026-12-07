@@ -137,7 +137,8 @@ function renderTranscript() {
   if (pendingQuestion) {
     transcript.append(element('div', 'msg user', pendingQuestion), element('div', 'msg pending', 'Ищу ответ…'));
   }
-  transcript.scrollTop = transcript.scrollHeight;
+  const conversation = transcript.parentElement;
+  conversation.scrollTop = conversation.scrollHeight;
 }
 
 function updateSubmit() {
