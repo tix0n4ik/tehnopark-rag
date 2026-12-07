@@ -32,13 +32,16 @@
     background: var(--surface);
   }
   .container {
+    --workspace-padding: clamp(16px, 4vw, 48px);
     display: flex;
     flex-direction: column;
-    width: min(100%, 960px);
+    width: 100%;
     min-width: 0;
+  }
+  :is(.workspace-header, .chat, .empty-guide, .compose-area) {
     box-sizing: border-box;
+    width: min(100% - 2 * var(--workspace-padding), 960px - 2 * var(--workspace-padding));
     margin-inline: auto;
-    padding: 0 clamp(16px, 4vw, 48px);
   }
   .workspace-header {
     padding: 22px 0 16px;
@@ -173,6 +176,7 @@
     flex: 1 1 0;
     min-height: min(280px, 38dvh);
     overflow: auto;
+    scrollbar-gutter: stable both-edges;
     overscroll-behavior: contain;
   }
   .chat {
