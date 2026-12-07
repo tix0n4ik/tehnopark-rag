@@ -72,7 +72,7 @@ function uniqueHits(hits) {
 async function answer(question, history, searchMode, attachments, visualContext, model) {
   if (GREETING.test(question)) {
     return {
-      answer: 'Привет! Можешь задать вопрос по базе знаний или прикрепить файл.',
+      answer: 'Здравствуйте! Вы можете задать вопрос по базе знаний или прикрепить документ.',
       sources: [],
     };
   }

@@ -77,7 +77,7 @@ function renderAttachments() {
     const remove = element('button');
     remove.type = 'button';
     remove.disabled = busy;
-    remove.setAttribute('aria-label', 'Убрать файл ' + name);
+    remove.setAttribute('aria-label', 'Удалить файл ' + name);
     remove.textContent = '×';
     remove.addEventListener('click', () => removeFile(name));
     chip.append(label, remove);
@@ -135,7 +135,7 @@ function renderTranscript() {
   transcript.replaceChildren();
   for (const turn of current?.turns || []) appendTurn(turn);
   if (pendingQuestion) {
-    transcript.append(element('div', 'msg user', pendingQuestion), element('div', 'msg pending', 'Ищу ответ…'));
+    transcript.append(element('div', 'msg user', pendingQuestion), element('div', 'msg pending', 'Подготовка ответа…'));
   }
   const conversation = transcript.parentElement;
   conversation.scrollTop = conversation.scrollHeight;

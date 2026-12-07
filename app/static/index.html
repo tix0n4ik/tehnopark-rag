@@ -414,7 +414,7 @@
   <dialog id="pdf-options" aria-labelledby="pdf-pages-label">
     <form method="dialog">
       <label id="pdf-pages-label" for="pdf-pages"><strong>Страницы с графиками или схемами</strong></label>
-      <p id="pdf-pages-help">Если знаешь, где графики, укажи до трёх страниц через запятую. Это поможет точнее разобрать графики. Можно оставить поле пустым — чат подберёт страницы по вопросу.</p>
+      <p id="pdf-pages-help">Если вы знаете номера страниц с графиками, укажите до трёх номеров через запятую. Если оставить поле пустым, чат подберёт страницы по вопросу.</p>
       <input id="pdf-pages" aria-describedby="pdf-pages-help" placeholder="Например, 2, 5" maxlength="24">
       <div class="pdf-actions">
         <button id="cancel-pdf-upload" class="attach-btn" type="button">Отмена</button>
@@ -425,7 +425,7 @@
 
   <section class="conversation" aria-label="Переписка">
     <div id="chat" class="chat" role="log" aria-label="Сообщения"></div>
-    <div class="empty-guide"><p>Задай вопрос по базе знаний или добавь свой документ.</p></div>
+    <div class="empty-guide"><p>Задайте вопрос по базе знаний или прикрепите документ.</p></div>
   </section>
   <div class="compose-area">
   <div id="attachment" aria-live="polite"></div>
@@ -439,10 +439,10 @@
         <button type="button" data-accept=".pdf,.txt,.md">Документы<small>PDF, TXT, Markdown</small></button>
         <button type="button" data-accept=".jpg,.jpeg,.png">Изображения<small>JPG, PNG</small></button>
         <button type="button" data-accept=".pdf,.txt,.md,.jpg,.jpeg,.png">Все форматы</button>
-        <button id="pdf-manual" type="button" data-accept=".pdf" hidden>PDF с выбором страниц<small>Если знаешь, где графики</small></button>
+        <button id="pdf-manual" type="button" data-accept=".pdf" hidden>PDF с выбором страниц<small>Указать страницы с графиками</small></button>
       </div>
     </details>
-    <input id="question" type="text" maxlength="8000" aria-label="Вопрос" placeholder="Задай вопрос">
+    <input id="question" type="text" maxlength="8000" aria-label="Вопрос" placeholder="Введите вопрос">
     <details class="settings">
       <summary aria-label="Настройки" title="Настройки">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -474,7 +474,7 @@
         <p id="search-help" class="settings-help">Ищет по смыслу и ключевым словам. Когда выключен, поиск идёт по смыслу.</p>
       </div>
     </details>
-    <button id="submit-btn" type="submit" disabled>Спросить</button>
+    <button id="submit-btn" type="submit" disabled>Отправить</button>
   </form>
   </div>
 </div>

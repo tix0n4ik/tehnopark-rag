@@ -128,7 +128,7 @@ def recognize_scan(raw: bytes, page_numbers: list[int] | None = None) -> list[st
     try:
         languages = run(["tesseract", "--list-langs"]).decode("utf-8").splitlines()
         if not {"rus", "eng"}.issubset(languages):
-            raise HTTPException(status_code=503, detail="Для OCR установи языковые пакеты: brew install tesseract-lang")
+            raise HTTPException(status_code=503, detail="Для OCR установите языковые пакеты: brew install tesseract-lang")
 
         texts = []
         pages = page_numbers if page_numbers is not None else [None]
@@ -140,11 +140,11 @@ def recognize_scan(raw: bytes, page_numbers: list[int] | None = None) -> list[st
             texts.append(text.decode("utf-8"))
         return texts
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="Для OCR установи зависимости: brew install poppler tesseract tesseract-lang") from exc
+        raise HTTPException(status_code=503, detail="Для OCR установите зависимости: brew install poppler tesseract tesseract-lang") from exc
     except subprocess.TimeoutExpired as exc:
         raise HTTPException(status_code=400, detail="Распознавание скана заняло слишком много времени") from exc
     except (subprocess.CalledProcessError, ValueError) as exc:
-        raise HTTPException(status_code=400, detail="Не удалось прочитать скан. Проверь, что файл открывается") from exc
+        raise HTTPException(status_code=400, detail="Не удалось прочитать скан. Проверьте, что файл открывается") from exc
 
 
 def describe_image(raw: bytes) -> str:
@@ -163,12 +163,12 @@ def describe_image(raw: bytes) -> str:
             session.trust_env = False
             response = session.post(OLLAMA_CHAT_URL, json=payload, timeout=(2, 180), allow_redirects=False)
         if response.status_code != 200:
-            raise HTTPException(status_code=503, detail=f"Локальная Ollama вернула HTTP {response.status_code}. Проверь модель {VISION_MODEL}")
+            raise HTTPException(status_code=503, detail=f"Локальная Ollama вернула HTTP {response.status_code}. Проверьте модель {VISION_MODEL}")
         description = response.json().get("message", {}).get("content", "")
         if not isinstance(description, str) or not description.strip():
             raise ValueError("empty image description")
     except (requests.RequestException, ValueError, AttributeError) as exc:
-        raise HTTPException(status_code=503, detail="Локальный анализ изображения недоступен. Проверь Ollama и выбранную модель") from exc
+        raise HTTPException(status_code=503, detail="Локальный анализ изображения недоступен. Проверьте Ollama и выбранную модель") from exc
     return description.strip()
 
 
@@ -176,7 +176,7 @@ def parse_visual_pages(value: str) -> list[int]:
     if not value.strip():
         return []
     if not re.fullmatch(r"\s*[1-9][0-9]{0,5}(?:\s*,\s*[1-9][0-9]{0,5}){0,2}\s*", value):
-        raise HTTPException(status_code=400, detail="Укажи до трёх номеров страниц через запятую, например 2, 5")
+        raise HTTPException(status_code=400, detail="Укажите до трёх номеров страниц через запятую, например 2, 5")
     return list(dict.fromkeys(int(part) for part in value.split(",")))
 
 
@@ -186,7 +186,7 @@ def describe_pdf_page(raw: bytes, page: int) -> str:
             render_page_command(page, max_pixels=1400), input=raw, capture_output=True, check=True, timeout=30
         ).stdout
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="Для PDF установи Poppler: brew install poppler") from exc
+        raise HTTPException(status_code=503, detail="Для PDF установите Poppler: brew install poppler") from exc
     except (subprocess.TimeoutExpired, subprocess.CalledProcessError) as exc:
         raise HTTPException(status_code=400, detail=f"Не удалось отрисовать страницу {page}") from exc
     if not image:
@@ -204,11 +204,11 @@ def extract_pdf_pages(raw: bytes, visual_pages: list[int] | None = None) -> list
             timeout=30,
         ).stdout
     except FileNotFoundError as exc:
-        raise HTTPException(status_code=503, detail="Для PDF установи Poppler: brew install poppler") from exc
+        raise HTTPException(status_code=503, detail="Для PDF установите Poppler: brew install poppler") from exc
     except subprocess.TimeoutExpired as exc:
         raise HTTPException(status_code=400, detail="Извлечение текста из PDF заняло слишком много времени") from exc
     except subprocess.CalledProcessError as exc:
-        raise HTTPException(status_code=400, detail="Не удалось прочитать PDF. Проверь, что файл открывается без пароля") from exc
+        raise HTTPException(status_code=400, detail="Не удалось прочитать PDF. Проверьте, что файл открывается без пароля") from exc
 
     if len(text) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=400, detail="В PDF больше 2 МБ извлечённого текста")
@@ -216,7 +216,7 @@ def extract_pdf_pages(raw: bytes, visual_pages: list[int] | None = None) -> list
     contents = text.decode("utf-8").removesuffix("\f").split("\f")
     visual_pages = visual_pages or []
     if any(page > len(contents) for page in visual_pages):
-        raise HTTPException(status_code=400, detail=f"В PDF только {len(contents)} стр. Проверь номера страниц")
+        raise HTTPException(status_code=400, detail=f"В PDF только {len(contents)} стр. Проверьте номера страниц")
     scanned = [number for number, content in enumerate(contents, start=1) if not content.strip()]
     if scanned:
         recognized = recognize_scan(raw, scanned)
@@ -247,7 +247,7 @@ def prepare_upload(file: UploadFile, visual_pages: str) -> tuple[dict, bytes | N
     if selected_pages and extension != ".pdf":
         raise HTTPException(status_code=400, detail="Номера страниц можно указать только для PDF")
     if selected_pages and not VISION_MODEL:
-        raise HTTPException(status_code=503, detail="Для анализа страниц PDF настрой локальную Ollama")
+        raise HTTPException(status_code=503, detail="Для анализа страниц PDF настройте локальную Ollama")
 
     max_bytes = MAX_PDF_BYTES if extension == ".pdf" or is_image else MAX_UPLOAD_BYTES
     raw = file.file.read(max_bytes + 1)
@@ -399,7 +399,7 @@ def update_chat_settings(chat_id: UUID, settings: ChatSettings) -> dict:
 def ask_in_chat(chat_id: UUID, request: ChatQuestion) -> dict:
     question = request.question.strip()
     if not question:
-        raise HTTPException(status_code=400, detail="Введи вопрос")
+        raise HTTPException(status_code=400, detail="Введите вопрос")
     key = str(chat_id)
     with chats.chat_lock(key):
         chat = existing_chat(key)
