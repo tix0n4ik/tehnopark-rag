@@ -94,6 +94,10 @@ class AskResponse(BaseModel):
     sources: list[str]
 
 
+class ChatAnswer(AskResponse):
+    model: str | None = None
+
+
 @app.post("/ask", response_model=AskResponse)
 def ask(request: AskRequest) -> AskResponse:
     if not request.question.strip():
@@ -310,6 +314,7 @@ def remove(request: RemoveRequest) -> dict[str, str]:
 
 class ChatSettings(BaseModel):
     search_mode: Literal["dense", "hybrid"] | None = None
+    model_choice: Literal["default", "auto", "gemma-26b", "gemma-31b", "nemotron"] | None = None
 
 
 class ChatQuestion(BaseModel):
@@ -364,7 +369,7 @@ def list_chats() -> list[dict]:
 
 @app.post("/api/chats", status_code=201)
 def create_chat(settings: ChatSettings) -> dict:
-    return chats.create_chat(settings.search_mode)
+    return chats.create_chat(settings.search_mode, settings.model_choice)
 
 
 @app.get("/api/chats/{chat_id}")
@@ -386,10 +391,8 @@ def update_chat_settings(chat_id: UUID, settings: ChatSettings) -> dict:
     key = str(chat_id)
     with chats.chat_lock(key):
         chat = existing_chat(key)
-        if settings.search_mode is not None:
-            chats.set_mode(key, settings.search_mode)
-            chat["search_mode"] = settings.search_mode
-        return chat
+        chats.update_settings(key, settings.search_mode, settings.model_choice)
+        return chat | settings.model_dump(exclude_none=True)
 
 
 @app.post("/api/chats/{chat_id}/ask")
@@ -411,8 +414,9 @@ def ask_in_chat(chat_id: UUID, request: ChatQuestion) -> dict:
         visual = visual_context(payload, status.get("files", []))
         if visual:
             payload["visual_context"] = visual
-        response = AskResponse(**request_rag("POST", "/ask", payload, timeout=480))
-        return chats.save_turn(key, question, response.answer, response.sources, revision)
+        payload["model_choice"] = chat["model_choice"] or "default"
+        response = ChatAnswer(**request_rag("POST", "/ask", payload, timeout=480))
+        return chats.save_turn(key, question, response.answer, response.sources, revision, response.model)
 
 
 @app.post("/api/chats/{chat_id}/upload", response_model=UploadResponse)

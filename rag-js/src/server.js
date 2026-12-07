@@ -17,7 +17,7 @@ const { chunkText, stripWikiHeaders } = await import('./chunk.js');
 const { getCorpus, CORPUS } = await import('./corpus.js');
 const { embed, warmUp } = await import('./embed.js');
 const { VectorStore } = await import('./vectorStore.js');
-const { MODEL, buildPrompt, callLLM, splitAnswerAndSources } = await import('./llm.js');
+const { MODEL, CHAT_MODELS, buildPrompt, callLLM, splitAnswerAndSources } = await import('./llm.js');
 const { splitQuestion } = await import('./questionParts.js');
 
 const PORT = Number(process.env.RAG_PORT || 3001);
@@ -69,7 +69,7 @@ function uniqueHits(hits) {
   });
 }
 
-async function answer(question, history, searchMode, attachments, visualContext) {
+async function answer(question, history, searchMode, attachments, visualContext, model) {
   if (GREETING.test(question)) {
     return {
       answer: 'Привет! Можешь задать вопрос по базе знаний или прикрепить файл.',
@@ -116,8 +116,8 @@ async function answer(question, history, searchMode, attachments, visualContext)
   const context = hits
     .map(({ source, text }) => `[${sourceNumbers.get(source)}] ${source}\n${stripWikiHeaders(text)}`)
     .join('\n\n');
-  const raw = await callLLM(buildPrompt(topic, context, question, history));
-  return splitAnswerAndSources(raw, sources);
+  const generated = await callLLM(buildPrompt(topic, context, question, history), model);
+  return { ...splitAnswerAndSources(generated.text, sources), model: generated.model };
 }
 
 const app = express();
@@ -165,9 +165,10 @@ app.post('/pdf-candidates', async (req, res) => {
 });
 
 app.post('/ask', async (req, res) => {
-  const { question, history = [], search_mode: searchMode = SEARCH_MODE, chat_id: chatId, visual_context: visualContext = [] } = req.body ?? {};
+  const { question, history = [], search_mode: searchMode = SEARCH_MODE, chat_id: chatId, visual_context: visualContext = [], model_choice: modelChoice = 'default' } = req.body ?? {};
   if (typeof question !== 'string' || !question.trim()) throw new BadRequest('question must not be empty');
   if (!['dense', 'hybrid'].includes(searchMode)) throw new BadRequest('invalid search mode');
+  if (typeof modelChoice !== 'string' || !Object.hasOwn(CHAT_MODELS, modelChoice)) throw new BadRequest('invalid model choice');
   if (!Array.isArray(history) || history.length > 4 || history.some((turn) =>
     typeof turn?.question !== 'string' || turn.question.length > 1000 ||
     typeof turn.answer !== 'string' || turn.answer.length > 2000
@@ -175,7 +176,7 @@ app.post('/ask', async (req, res) => {
   if (!Array.isArray(visualContext) || visualContext.length > 2 || visualContext.some((item) =>
     typeof item?.source !== 'string' || !Number.isSafeInteger(item.page) || item.page < 1 || typeof item.text !== 'string'
   )) throw new BadRequest('invalid visual context');
-  res.json(await answer(question.trim(), history, searchMode, getUploads(chatId).store, visualContext));
+  res.json(await answer(question.trim(), history, searchMode, getUploads(chatId).store, visualContext, CHAT_MODELS[modelChoice]));
 });
 
 app.post('/ingest', async (req, res) => {

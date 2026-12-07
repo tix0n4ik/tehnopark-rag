@@ -5,6 +5,7 @@ const questionInput = $('question');
 const transcript = $('chat');
 const fileInput = $('file-input');
 const hybrid = $('hybrid-search');
+const modelChoice = $('model-choice');
 const main = document.querySelector('.main');
 const chatList = $('chat-list');
 const historyToggle = $('history-toggle');
@@ -17,6 +18,7 @@ let chatIndex = [];
 let current = null;
 let defaultStatus = null;
 let draftMode = null;
+let draftModel = 'default';
 let busy = true;
 let pendingQuestion = '';
 let uploading = '';
@@ -98,6 +100,7 @@ function appendTurn(turn) {
   transcript.append(element('div', 'msg user', turn.question));
   const assistant = element('div', 'msg assistant');
   renderAnswer(assistant, turn.answer);
+  const details = element('div', 'answer-details');
   if (turn.sources.length) {
     const sources = element('div', 'sources');
     sources.append('Источники');
@@ -106,9 +109,26 @@ function appendTurn(turn) {
       list.append(element('li', null, source));
     }
     sources.append(list);
-    assistant.append(sources);
+    details.append(sources);
   }
+  if (turn.model) {
+    const name = displayModel(turn.model);
+    const label = element('p', 'answer-model', 'Модель: ' + name);
+    label.title = turn.model;
+    details.append(label);
+  }
+  if (details.childElementCount) assistant.append(details);
   transcript.append(assistant);
+}
+
+function displayModel(id) {
+  const short = id.split('/').at(-1).replace(/:free$/, '');
+  switch (short) {
+    case 'gemma-4-26b-a4b-it': return 'Gemma 4 26B';
+    case 'gemma-4-31b-it': return 'Gemma 4 31B';
+    case 'nemotron-3-ultra-550b-a55b': return 'Nemotron 3 Ultra';
+    default: return short;
+  }
 }
 
 function renderTranscript() {
@@ -132,7 +152,11 @@ function renderControls() {
   $('pdf-manual').hidden = !status?.vision_enabled;
   if (busy) attachmentMenu.open = false;
   hybrid.checked = mode() === 'hybrid';
-  $('model-label').textContent = status?.model ? 'Модель: ' + status.model : '';
+  modelChoice.disabled = busy || !status;
+  modelChoice.value = current?.model_choice || draftModel;
+  modelChoice.options[0].textContent = status?.model
+    ? 'По умолчанию · ' + displayModel(status.model)
+    : 'По умолчанию';
   renderChatList();
   renderAttachments();
 }
@@ -151,6 +175,7 @@ async function selectChat(id) {
   try {
     current = id ? await api(chatPath(id)) : null;
     draftMode = null;
+    draftModel = 'default';
     localStorage.setItem('tehnopark.activeChat', id || 'new');
     questionInput.value = '';
     updateSubmit();
@@ -165,7 +190,7 @@ async function selectChat(id) {
 
 async function ensureChat() {
   if (current) return;
-  const chat = await api('/api/chats', 'POST', { search_mode: mode() });
+  const chat = await api('/api/chats', 'POST', { search_mode: mode(), model_choice: draftModel });
   current = { ...chat, turns: [], status: { ...defaultStatus, files: [] } };
   chatIndex.unshift(chat);
   localStorage.setItem('tehnopark.activeChat', chat.id);
@@ -324,24 +349,28 @@ window.addEventListener('drop', (event) => {
   if (hasFiles(event) && main.contains(event.target)) uploadFiles(Array.from(event.dataTransfer.files));
 });
 
-hybrid.addEventListener('change', async () => {
-  const chosen = hybrid.checked ? 'hybrid' : 'dense';
-  if (!current) {
-    draftMode = chosen;
-    return;
-  }
+async function saveSetting(key, choice) {
   busy = true;
   showNotice();
   renderControls();
   try {
-    const saved = await api(chatPath(current.id, '/settings'), 'PATCH', { search_mode: chosen });
-    current.search_mode = saved.search_mode;
+    const saved = await api(chatPath(current.id, '/settings'), 'PATCH', { [key]: choice });
+    current[key] = saved[key];
   } catch (error) {
     showNotice(error.message);
   } finally {
     busy = false;
     renderControls();
   }
+}
+hybrid.addEventListener('change', () => {
+  const chosen = hybrid.checked ? 'hybrid' : 'dense';
+  if (current) saveSetting('search_mode', chosen);
+  else draftMode = chosen;
+});
+modelChoice.addEventListener('change', () => {
+  if (current) saveSetting('model_choice', modelChoice.value);
+  else draftModel = modelChoice.value;
 });
 const theme = $('theme');
 const storedTheme = localStorage.getItem('tehnopark.theme');

@@ -4,6 +4,13 @@
 
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 export const MODEL = process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free';
+export const CHAT_MODELS = Object.freeze({
+  default: MODEL,
+  auto: 'openrouter/free',
+  'gemma-26b': 'google/gemma-4-26b-a4b-it:free',
+  'gemma-31b': 'google/gemma-4-31b-it:free',
+  nemotron: 'nvidia/nemotron-3-ultra-550b-a55b:free',
+});
 
 const CITATION_MARKER = 'ИСПОЛЬЗОВАНО:';
 const MAX_RETRIES = 4;
@@ -58,7 +65,7 @@ export function splitAnswerAndSources(raw, available) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function callLLM(prompt) {
+export async function callLLM(prompt, model = MODEL) {
   const apiKey = process.env.OPENROUTER_API_KEY;
   if (!apiKey) throw new Error('OPENROUTER_API_KEY is not set (add it to код/.env)');
 
@@ -72,7 +79,7 @@ export async function callLLM(prompt) {
       resp = await fetch(OPENROUTER_URL, {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: MODEL, messages: [{ role: 'user', content: prompt }] }),
+        body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       body = await resp.text();
@@ -104,7 +111,7 @@ export async function callLLM(prompt) {
 
     if (!resp.ok) {
       // Настоящая причина (например, "model is unavailable for free") лежит в теле ответа.
-      throw new Error(`OpenRouter ${resp.status} (model ${MODEL}): ${data?.error?.message ?? body.slice(0, 300)}`);
+      throw new Error(`OpenRouter ${resp.status} (model ${model}): ${data?.error?.message ?? body.slice(0, 300)}`);
     }
 
     // Иногда OpenRouter отвечает 200, но вместо "choices" присылает {"error": ...} — перегрузка бесплатного провайдера.
@@ -116,8 +123,9 @@ export async function callLLM(prompt) {
     }
 
     const answer = data.choices[0]?.message?.content;
-    if (typeof answer !== 'string' || !answer.trim()) throw new Error(`OpenRouter returned empty text (model ${MODEL})`);
-    return answer.trim();
+    if (typeof answer !== 'string' || !answer.trim()) throw new Error(`OpenRouter returned empty text (model ${model})`);
+    const reported = typeof data.model === 'string' ? data.model.trim() : '';
+    return { text: answer.trim(), model: reported || (model === CHAT_MODELS.auto ? null : model) };
   }
   throw new Error('unreachable');
 }
