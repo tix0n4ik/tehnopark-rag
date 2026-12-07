@@ -8,6 +8,7 @@ cd "$(dirname "$0")"
 
 export CORPUS="${1:-${CORPUS:-ai_ml}}"
 PORT="${PORT:-8000}"
+WEB_HOST="${WEB_HOST:-127.0.0.1}"
 export RAG_PORT="${RAG_PORT:-3001}"
 PY=.venv/bin/python
 
@@ -123,8 +124,8 @@ until curl --fail --silent --max-time 1 "http://127.0.0.1:$RAG_PORT/health" >/de
   sleep 1
 done
 
-URL="http://127.0.0.1:$PORT"
-"$PY" -m uvicorn app.main:app --host 127.0.0.1 --port "$PORT" &
+URL="http://$WEB_HOST:$PORT"
+"$PY" -m uvicorn app.main:app --host "$WEB_HOST" --port "$PORT" &
 python_pid=$!
 until curl --fail --silent --max-time 1 "$URL/health" >/dev/null; do
   kill -0 "$python_pid" 2>/dev/null || { wait "$python_pid"; exit 1; }
