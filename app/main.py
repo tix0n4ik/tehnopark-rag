@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from hashlib import sha256
+from html import escape
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic
@@ -13,10 +14,11 @@ from uuid import UUID
 import requests
 from dotenv import dotenv_values
 from fastapi import FastAPI, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import chats
+from . import chats, corpus
 
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024  # 2 MB — enough for a text document, keeps CPU embedding time reasonable
 MAX_PDF_BYTES = 10 * 1024 * 1024
@@ -335,6 +337,72 @@ def chat_status(chat_id: str) -> dict:
 def original_pdf(chat_id: str, filename: str) -> Path:
     digest = sha256(filename.encode("utf-8")).hexdigest()
     return chats.STORAGE / "pdf" / chat_id / f"{digest}.pdf"
+
+
+def source_page(title: str, text: str, *, status_code: int = 200) -> HTMLResponse:
+    return HTMLResponse(f"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(title)}</title>
+<style>
+  :root {{ color-scheme: light dark; }}
+  body {{ margin: 0; color: CanvasText; background: Canvas; font: 1rem/1.65 system-ui, sans-serif; }}
+  main {{ max-width: 70ch; margin: 0 auto; padding: 32px 20px; overflow-wrap: anywhere; }}
+  h1 {{ font-size: 1.4rem; line-height: 1.35; border-bottom: 1px solid GrayText; padding-bottom: 16px; }}
+  .source-text {{ white-space: pre-wrap; }}
+</style></head>
+<body><main><h1>{escape(title)}</h1><div class="source-text">{escape(text)}</div></main></body></html>""",
+        status_code=status_code,
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
+
+
+@app.get("/api/chats/{chat_id}/turns/{turn_id}/sources/{index}", response_model=None)
+def open_source(chat_id: UUID, turn_id: int, index: int) -> HTMLResponse | FileResponse:
+    key = str(chat_id)
+    citation = chats.get_citation(key, turn_id, index) if 0 < turn_id < 2**63 else None
+    if citation is None:
+        return source_page("Источник недоступен", "Этой ссылки нет в ответе.", status_code=404)
+    title = citation["title"]
+    revision = citation["revision"]
+    pdf_page = re.fullmatch(r"(.+\.pdf), стр\. ([1-9][0-9]*)", title, re.IGNORECASE | re.DOTALL)
+    filename = pdf_page[1] if pdf_page else title
+    page = int(pdf_page[2]) if pdf_page else None
+    if Path(filename).suffix.lower() not in {".pdf", ".txt", ".md", *IMAGE_EXTENSIONS}:
+        corpus_name = revision.removeprefix("corpus:").split(":", 1)[0]
+        try:
+            config = corpus.get(corpus_name)
+        except ValueError:
+            config = corpus.get()
+        try:
+            manifest = json.loads(config["manifest_file"].read_text(encoding="utf-8"))
+            for article in manifest.values():
+                if article.get("status") == "ok" and article.get("resolved_title") == title:
+                    return source_page(title, (config["raw_dir"] / article["file"]).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        return source_page(title, "Материал базы знаний недоступен.", status_code=404)
+
+    try:
+        with chats.chat_lock(key):
+            status = chat_status(key)
+            if status["attachment_revision"] != revision or filename not in status["files"]:
+                return source_page(title, "Набор вложений изменился. Задайте вопрос повторно, чтобы открыть актуальный источник.", status_code=410)
+            if page is not None:
+                original = original_pdf(key, filename)
+                if original.is_file():
+                    return FileResponse(
+                        original, media_type="application/pdf", filename=filename,
+                        content_disposition_type="inline", headers={"X-Content-Type-Options": "nosniff"},
+                    )
+            result = request_rag("POST", "/source-text", {
+                "chat_id": key, "filename": filename, "page": page, "question": citation["question"],
+            }, timeout=30)
+    except HTTPException:
+        return source_page(title, "Не удалось открыть источник. Повторите попытку позже.", status_code=503)
+    fragments = result.get("fragments", [])
+    if not fragments:
+        return source_page(title, "Текст источника недоступен.", status_code=404)
+    return source_page(title, "\n\n".join(fragments))
 
 
 def visual_context(payload: dict, filenames: list[str]) -> list[dict]:

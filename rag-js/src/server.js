@@ -136,6 +136,22 @@ app.get('/status', (req, res) => {
   });
 });
 
+app.post('/source-text', async (req, res) => {
+  const { filename, page, question, chat_id: chatId } = req.body ?? {};
+  if (typeof filename !== 'string' || typeof question !== 'string' ||
+      (page !== null && (!Number.isSafeInteger(page) || page < 1))) {
+    throw new BadRequest('invalid source request');
+  }
+  const { store } = getUploads(chatId);
+  const matching = store.items.filter((item) => item.source === filename && (page === null || item.page === page));
+  if (!matching.length) return res.json({ fragments: [] });
+  const excerpts = new VectorStore();
+  excerpts.add(matching);
+  const [vector] = await embed([question]);
+  const hits = excerpts.search(vector, TOP_K, question);
+  res.json({ fragments: hits.map(({ text }) => stripWikiHeaders(text)) });
+});
+
 app.post('/pdf-candidates', async (req, res) => {
   const { question, history = [], files, chat_id: chatId } = req.body ?? {};
   if (typeof question !== 'string' || !Array.isArray(files)) throw new BadRequest('invalid PDF candidate request');

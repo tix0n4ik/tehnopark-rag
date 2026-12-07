@@ -29,11 +29,11 @@ _REGISTRY = {
 }
 
 
-def get() -> dict:
+def get(name: str = CORPUS) -> dict:
     """Paths/settings for the active corpus, selected via the CORPUS env var
     (default 'ai_ml'). Lets ingest/chunk/index/generate/eval run against either
     the primary AI/ML corpus or the 'manors' control corpus without duplicating
     the pipeline code."""
-    if CORPUS not in _REGISTRY:
-        raise ValueError(f"Unknown CORPUS={CORPUS!r}, expected one of {list(_REGISTRY)}")
-    return _REGISTRY[CORPUS]
+    if name not in _REGISTRY:
+        raise ValueError(f"Unknown CORPUS={name!r}, expected one of {list(_REGISTRY)}")
+    return _REGISTRY[name]

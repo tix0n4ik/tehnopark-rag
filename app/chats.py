@@ -97,6 +97,19 @@ def list_turns(chat_id: str) -> list[dict]:
         return [dict(row) | {"sources": json.loads(row["sources"])} for row in rows]
 
 
+def get_citation(chat_id: str, turn_id: int, index: int) -> dict | None:
+    with connection() as db:
+        row = db.execute(
+            "SELECT question, sources, source_revision FROM turns WHERE chat_id = ? AND id = ?",
+            (chat_id, turn_id),
+        ).fetchone()
+    if row:
+        sources = json.loads(row["sources"])
+        if 0 <= index < len(sources):
+            return {"title": sources[index], "question": row["question"], "revision": row["source_revision"]}
+    return None
+
+
 def recent_history(chat_id: str, revision: str) -> list[dict]:
     with connection() as db:
         rows = db.execute(

@@ -106,7 +106,15 @@ function appendTurn(turn) {
     sources.append('Источники');
     const list = element('ul');
     for (const source of new Set(turn.sources)) {
-      list.append(element('li', null, source));
+      const link = element('a', null, source);
+      const index = turn.sources.indexOf(source);
+      const page = source.match(/\.pdf, стр\. ([1-9][0-9]*)$/i)?.[1];
+      link.href = chatPath(current.id, '/turns/' + turn.id + '/sources/' + index) + (page ? '#page=' + page : '');
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const row = element('li');
+      row.append(link);
+      list.append(row);
     }
     sources.append(list);
     details.append(sources);
