@@ -160,8 +160,9 @@ function updateSubmit() {
   $('submit-btn').disabled = busy || !questionInput.value.trim();
 }
 
-function setHistoryOpen(open) {
+function setHistoryOpen(open, animateOpening = false) {
   const wasOpen = historyPanel.classList.contains('is-open');
+  historyPanel.classList.toggle('animate-opening', open && animateOpening);
   historyPanel.classList.toggle('is-open', open);
   historyBackdrop.classList.toggle('is-open', open);
   historyToggle.setAttribute('aria-expanded', String(open));
@@ -441,7 +442,7 @@ document.addEventListener('pointermove', (event) => {
   const deltaY = event.clientY - y;
   if ((open ? -deltaX : deltaX) < 38 || Math.abs(deltaX) < Math.abs(deltaY) * 1.5) return;
   historySwipe = null;
-  setHistoryOpen(!open);
+  setHistoryOpen(!open, true);
 });
 document.addEventListener('pointerup', () => { historySwipe = null; });
 document.addEventListener('pointercancel', () => { historySwipe = null; });

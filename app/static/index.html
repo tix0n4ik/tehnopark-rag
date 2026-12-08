@@ -137,10 +137,12 @@
     gap: 6px;
     padding: 6px;
     border: 1px solid var(--rule);
-    border-radius: 14px;
+    border-radius: 18px;
     background: Canvas;
   }
   #ask-form:focus-within { border-color: var(--accent-line); }
+  #ask-form .settings summary { background: transparent; border-color: transparent; }
+  #ask-form .settings summary:hover { background: var(--accent-wash); }
   #question {
     flex: 1;
     min-width: 0;
@@ -155,9 +157,7 @@
     border-radius: 10px;
   }
   #question:focus-visible {
-    border-color: var(--accent-line);
     outline: 2px solid transparent;
-    box-shadow: 0 0 0 3px var(--accent-wash);
   }
   @media (forced-colors: active) {
     #question:focus-visible { outline-color: Highlight; }
@@ -402,6 +402,7 @@
       transition: transform 150ms ease-out, visibility 150ms;
     }
     .history.is-open { visibility: visible; transform: translateX(0); transition-property: transform; }
+    .history.is-open:not(.animate-opening) { transition: none; }
     :is(.history, .conversation) { touch-action: pan-y pinch-zoom; }
     .history-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
     .history-heading { color: var(--ink); margin: 0 0 0 8px; font-size: 1rem; }
@@ -416,14 +417,13 @@
       background: transparent;
       color: var(--ink);
       font: 1.35rem system-ui, sans-serif;
+      touch-action: manipulation;
     }
     :is(#history-toggle, #history-close):focus-visible { outline: 2px solid var(--accent); }
     #ask-form { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px; padding: 6px; border-radius: 18px; }
     #question { grid-column: 1 / -1; width: 100%; padding: 9px 10px; }
-    #question:focus-visible { border-color: transparent; box-shadow: none; }
     #ask-form .attachment-menu { order: 0; }
     #ask-form .settings:not(.attachment-menu) { grid-column: 3; }
-    #ask-form .settings summary { background: transparent; border-color: transparent; }
     #submit-btn { grid-column: 4; width: 44px; padding: 0; border-radius: 50%; }
     .send-label { display: none; }
     .send-icon { display: inline; font-size: 1.35rem; line-height: 1; }
