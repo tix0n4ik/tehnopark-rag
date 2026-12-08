@@ -420,6 +420,7 @@
     :is(#history-toggle, #history-close):focus-visible { outline: 2px solid var(--accent); }
     #ask-form { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px; padding: 6px; border-radius: 18px; }
     #question { grid-column: 1 / -1; width: 100%; padding: 9px 10px; }
+    #question:focus-visible { border-color: transparent; box-shadow: none; }
     #ask-form .attachment-menu { order: 0; }
     #ask-form .settings:not(.attachment-menu) { grid-column: 3; }
     #ask-form .settings summary { background: transparent; border-color: transparent; }
@@ -496,8 +497,8 @@
   <div class="compose-area">
   <div id="attachment" aria-live="polite"></div>
   <div id="upload-error" role="status" hidden></div>
-  <form id="ask-form">
-    <textarea id="question" rows="1" maxlength="8000" aria-label="Вопрос" placeholder="Введите вопрос"></textarea>
+  <form id="ask-form" autocomplete="off">
+    <textarea id="question" rows="1" maxlength="8000" autocomplete="off" aria-label="Вопрос" placeholder="Введите вопрос"></textarea>
     <details class="settings attachment-menu">
       <summary aria-label="Добавить файлы" title="Добавить файлы" aria-disabled="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
