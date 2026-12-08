@@ -35,10 +35,14 @@ TABLE_CAPTIONS = [
 
 # ─────────────────────────── низкоуровневые помощники ───────────────────────────
 
-def set_cell_text(cell, text, bold=False):
+def set_cell_text(cell, text, bold=False, align=WD_ALIGN_PARAGRAPH.CENTER):
     cell.text = ""
     p = cell.paragraphs[0]
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    p.alignment = align
+    if align == WD_ALIGN_PARAGRAPH.LEFT:
+        p.paragraph_format.first_line_indent = Cm(0)
+        p.paragraph_format.space_before = Pt(3)
+        p.paragraph_format.space_after = Pt(3)
     run = p.add_run(text)
     run.font.name = "Times New Roman"
     run.font.size = Pt(12)
@@ -204,7 +208,14 @@ def md_table(doc, rows, caption):
     table = doc.add_table(rows=len(rows), cols=len(rows[0]))
     table.style = "Table Grid"
     table.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    widths = (Cm(1), Cm(10.3), Cm(2.6), Cm(2.6)) if rows[0][0] == "№" and len(rows[0]) == 4 else None
+    align = WD_ALIGN_PARAGRAPH.CENTER
+    widths = None
+    if len(rows[0]) == 4:
+        if rows[0][0] == "№":
+            widths = (Cm(1), Cm(10.3), Cm(2.6), Cm(2.6))
+        elif rows[0][0] == "Операция":
+            widths = (Cm(3), Cm(3.4), Cm(4.4), Cm(5.7))
+            align = WD_ALIGN_PARAGRAPH.LEFT
     if widths:
         table.autofit = False
         for column, width in zip(table.columns, widths):
@@ -218,7 +229,7 @@ def md_table(doc, rows, caption):
             cell = table.rows[i].cells[j]
             if widths:
                 cell.width = widths[j]
-            set_cell_text(cell, val, bold=(i == 0))
+            set_cell_text(cell, val, bold=(i == 0), align=align)
     doc.add_paragraph().paragraph_format.space_after = Pt(6)
 
 
