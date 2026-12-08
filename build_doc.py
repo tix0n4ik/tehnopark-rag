@@ -25,7 +25,6 @@ SRC = ROOT / "заметки" / "текст-работы.md"
 SCREENS_DIR = ROOT / "сборка"          # сюда класть скриншоты: сборка/widget_corpus.png, сборка/widget_upload.png
 OUT = ROOT / "сборка" / "Проект-RAG.docx"
 
-TITLE = "ИНТЕЛЛЕКТУАЛЬНЫЙ ВЕБ-СЕРВИС С RAG-АССИСТЕНТОМ НА БАЗЕ LLM API"
 
 # порядковые подписи к таблицам (в порядке появления в тексте)
 TABLE_CAPTIONS = [
@@ -191,7 +190,7 @@ def figure(doc, img_path: Path, caption: str):
     cap.paragraph_format.space_after = Pt(12)
     cap.paragraph_format.keep_together = True
     cr = cap.add_run(caption.replace("`", "").replace("**", ""))
-    cr.font.size = Pt(12)
+    cr.font.size = Pt(14)
 
 
 def md_table(doc, rows, caption):
@@ -199,20 +198,33 @@ def md_table(doc, rows, caption):
     cp.alignment = WD_ALIGN_PARAGRAPH.LEFT
     cp.paragraph_format.first_line_indent = Cm(0)
     cp.paragraph_format.space_before = Pt(6)
+    cp.paragraph_format.keep_with_next = True
     cp.add_run(caption).font.size = Pt(14)
 
     table = doc.add_table(rows=len(rows), cols=len(rows[0]))
     table.style = "Table Grid"
     table.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    widths = (Cm(1), Cm(10.3), Cm(2.6), Cm(2.6)) if len(rows[0]) == 4 else None
+    if widths:
+        table.autofit = False
+        for column, width in zip(table.columns, widths):
+            column.width = width
     for i, row in enumerate(rows):
+        properties = table.rows[i]._tr.get_or_add_trPr()
+        properties.append(OxmlElement("w:cantSplit"))
+        if i == 0:
+            properties.append(OxmlElement("w:tblHeader"))
         for j, val in enumerate(row):
-            set_cell_text(table.rows[i].cells[j], val, bold=(i == 0))
+            cell = table.rows[i].cells[j]
+            if widths:
+                cell.width = widths[j]
+            set_cell_text(cell, val, bold=(i == 0))
     doc.add_paragraph().paragraph_format.space_after = Pt(6)
 
 
 # ───────────────────────────── титул и оглавление ─────────────────────────────
 
-def title_page(doc):
+def title_page(doc, title):
     def line(text, bold=True, size=14, after=0, before=0):
         p = doc.add_paragraph()
         p.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -224,7 +236,7 @@ def title_page(doc):
         return p
 
     line("Исследовательский проект", bold=False, after=10, before=120)
-    line(f"«{TITLE}»", after=90)
+    line(f"«{title.upper()}»", size=16, after=90)
 
     right = doc.add_paragraph()
     right.alignment = WD_ALIGN_PARAGRAPH.RIGHT
@@ -339,6 +351,16 @@ def parse_and_render(doc, text):
             code_block(doc, buf)
             continue
 
+        caption = None
+        if stripped.startswith("Таблица "):
+            next_line = i + 1
+            while next_line < len(lines) and not lines[next_line].strip():
+                next_line += 1
+            if next_line < len(lines) and lines[next_line].lstrip().startswith("|"):
+                caption = stripped
+                i = next_line
+                stripped = lines[i].strip()
+
         # таблица
         if stripped.startswith("|"):
             buf = []
@@ -351,8 +373,9 @@ def parse_and_render(doc, text):
                 if r_i == 1 and set("".join(cells)) <= set("-: "):
                     continue
                 rows.append(cells)
-            caption = (TABLE_CAPTIONS[table_idx] if table_idx < len(TABLE_CAPTIONS)
-                       else f"Таблица {table_idx + 1}")
+            if caption is None:
+                caption = (TABLE_CAPTIONS[table_idx] if table_idx < len(TABLE_CAPTIONS)
+                           else f"Таблица {table_idx + 1}")
             md_table(doc, rows, caption)
             table_idx += 1
             continue
@@ -420,14 +443,16 @@ def parse_and_render(doc, text):
 
 def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
+    source = SRC.read_text(encoding="utf-8")
+    title = source.splitlines()[0].removeprefix("# ").strip()
     doc = Document()
     build_styles(doc)
     setup_section(doc.sections[0])
     footer_page_numbers(doc.sections[0])   # титул без номера, со 2-й страницы — «2», «3», …
 
-    title_page(doc)
+    title_page(doc, title)
     toc_page(doc)
-    parse_and_render(doc, SRC.read_text(encoding="utf-8"))
+    parse_and_render(doc, source)
 
     doc.save(OUT)
     print(f"готово: {OUT}")
