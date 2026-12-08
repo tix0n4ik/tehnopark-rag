@@ -29,8 +29,8 @@ TITLE = "ИНТЕЛЛЕКТУАЛЬНЫЙ ВЕБ-СЕРВИС С RAG-АССИС�
 
 # порядковые подписи к таблицам (в порядке появления в тексте)
 TABLE_CAPTIONS = [
-    "Таблица 1 — Результаты на основном корпусе (искусственный интеллект и машинное обучение)",
-    "Таблица 2 — Результаты на контрольном корпусе (усадьбы Беларуси) при top_k = 5 и top_k = 10",
+    "Таблица 3.1 – Результаты раннего эксперимента",
+    "Таблица 3.2 – Попадание эталонной статьи в выдачу",
 ]
 
 
@@ -199,7 +199,7 @@ def md_table(doc, rows, caption):
     cp.alignment = WD_ALIGN_PARAGRAPH.LEFT
     cp.paragraph_format.first_line_indent = Cm(0)
     cp.paragraph_format.space_before = Pt(6)
-    cp.add_run(caption).font.size = Pt(12)
+    cp.add_run(caption).font.size = Pt(14)
 
     table = doc.add_table(rows=len(rows), cols=len(rows[0]))
     table.style = "Table Grid"
