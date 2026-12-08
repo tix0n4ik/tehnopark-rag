@@ -89,7 +89,7 @@ def build_styles(doc):
     normal.font.size = Pt(14)
     normal.element.rPr.rFonts.set(qn("w:eastAsia"), "Times New Roman")
     pf = normal.paragraph_format
-    pf.line_spacing = 1.5
+    pf.line_spacing = 1
     pf.space_before = Pt(0)
     pf.space_after = Pt(0)
     pf.alignment = WD_ALIGN_PARAGRAPH.JUSTIFY
@@ -98,15 +98,15 @@ def build_styles(doc):
     # заголовки — на встроенных стилях Word, иначе поле СОДЕРЖАНИЕ (TOC) будет пустым
     h1 = doc.styles["Heading 1"]
     h1.font.name = "Times New Roman"
-    h1.font.size = Pt(14)
+    h1.font.size = Pt(16)
     h1.font.bold = True
     h1.font.color.rgb = RGBColor(0, 0, 0)
     h1.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
     h1.paragraph_format.first_line_indent = Cm(0)
     h1.paragraph_format.space_before = Pt(0)
-    h1.paragraph_format.space_after = Pt(18)
+    h1.paragraph_format.space_after = Pt(12)
     h1.paragraph_format.keep_with_next = True
-    h1.paragraph_format.line_spacing = 1.5
+    h1.paragraph_format.line_spacing = 1
 
     h2 = doc.styles["Heading 2"]
     h2.font.name = "Times New Roman"
@@ -114,12 +114,12 @@ def build_styles(doc):
     h2.font.bold = True
     h2.font.italic = False
     h2.font.color.rgb = RGBColor(0, 0, 0)
-    h2.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    h2.paragraph_format.alignment = WD_ALIGN_PARAGRAPH.CENTER
     h2.paragraph_format.first_line_indent = Cm(0)
     h2.paragraph_format.space_before = Pt(6)
-    h2.paragraph_format.space_after = Pt(6)
+    h2.paragraph_format.space_after = Pt(12)
     h2.paragraph_format.keep_with_next = True
-    h2.paragraph_format.line_spacing = 1.5
+    h2.paragraph_format.line_spacing = 1
 
 
 def setup_section(section):
@@ -204,7 +204,7 @@ def md_table(doc, rows, caption):
     table = doc.add_table(rows=len(rows), cols=len(rows[0]))
     table.style = "Table Grid"
     table.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    widths = (Cm(1), Cm(10.3), Cm(2.6), Cm(2.6)) if len(rows[0]) == 4 else None
+    widths = (Cm(1), Cm(10.3), Cm(2.6), Cm(2.6)) if rows[0][0] == "№" and len(rows[0]) == 4 else None
     if widths:
         table.autofit = False
         for column, width in zip(table.columns, widths):
@@ -235,29 +235,33 @@ def title_page(doc, title):
         r = p.add_run(text); r.bold = bold; r.font.size = Pt(size)
         return p
 
-    line("Исследовательский проект", bold=False, after=10, before=120)
-    line(f"«{title.upper()}»", size=16, after=90)
+    line("МИНИСТЕРСТВО ОБРАЗОВАНИЯ РЕСПУБЛИКИ БЕЛАРУСЬ", bold=False)
+    line("Учреждение образования", bold=False, before=12)
+    line("«Национальный детский технопарк»", bold=False)
+    line("Образовательное направление", bold=False, before=42)
+    line("«Информационные и компьютерные технологии»", bold=False)
+    line("«Интеллектуальная веб-разработка»", bold=False, before=12)
+    line("Исследовательский проект", bold=False, after=14, before=78)
+    line(f"«{title.upper()}»", size=16, after=52)
 
     right = doc.add_paragraph()
     right.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     right.paragraph_format.first_line_indent = Cm(0)
     right.paragraph_format.line_spacing = 1.15
     for txt, bold in [
-        ("Выполнил:", False),
-        ("ФАМИЛИЯ ИМЯ ОТЧЕСТВО,", True),
-        ("учащийся ___ класса", False),
-        ("«название учреждения образования»", False),
+        ("Исполнитель:", False),
+        ("[Фамилия Имя],", True),
+        ("учащийся УО «Национальный детский технопарк»", False),
         ("", False),
-        ("Руководитель проекта:", False),
-        ("ФАМИЛИЯ ИМЯ ОТЧЕСТВО,", True),
-        ("должность", False),
+        ("Руководители проекта:", False),
+        ("[ФИО руководителей]", True),
     ]:
         r = right.add_run(txt + "\n"); r.bold = bold; r.font.size = Pt(14)
 
     tail = doc.add_paragraph()
     tail.alignment = WD_ALIGN_PARAGRAPH.CENTER
     tail.paragraph_format.first_line_indent = Cm(0)
-    tail.paragraph_format.space_before = Pt(72)
+    tail.paragraph_format.space_before = Pt(40)
     tail.add_run("Минск, 2026").font.size = Pt(14)
 
 
@@ -267,13 +271,10 @@ def toc_page(doc):
     p.paragraph_format.page_break_before = True
     p = doc.add_paragraph()
     p.paragraph_format.first_line_indent = Cm(0)
-    add_field(p, 'TOC \\o "1-1" \\h \\z \\u')
-    note = doc.add_paragraph()
-    note.paragraph_format.first_line_indent = Cm(0)
-    r = note.add_run("(В Word: выделить поле выше → F9 → «Обновить целиком», чтобы проставились страницы. "
-                     "Перед сдачей эту подпись удалить.)")
-    r.italic = True
-    r.font.size = Pt(10)
+    add_field(p, 'TOC \\o "1-2" \\h \\z \\u')
+    update = OxmlElement("w:updateFields")
+    update.set(qn("w:val"), "true")
+    doc.settings.element.append(update)
 
 
 def footer_page_numbers(section):
@@ -293,6 +294,7 @@ def parse_and_render(doc, text):
     i = 0
     table_idx = 0
     in_comment = False
+    section_start = False
 
     while i < len(lines):
         line = lines[i]
@@ -322,7 +324,8 @@ def parse_and_render(doc, text):
             m = re.match(r"Глава\s+(\d+)\.\s*(.+)", name)
             if m:
                 name = f"ГЛАВА {m.group(1)}. {m.group(2)}"
-            heading(doc, name)
+            heading(doc, name, new_page=not section_start)
+            section_start = name in {"Теоретическая часть", "Практическая часть", "Приложения"}
             i += 1
             continue
 
@@ -330,7 +333,8 @@ def parse_and_render(doc, text):
         if stripped.startswith("### "):
             txt = stripped[4:].strip()
             if txt.startswith("Приложение"):
-                heading(doc, txt, new_page=True)
+                heading(doc, txt, new_page=not section_start)
+                section_start = False
             else:
                 subheading(doc, txt)
             i += 1
