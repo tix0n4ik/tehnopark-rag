@@ -50,8 +50,7 @@
   h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.025em; }
   .setting-field {
     display: grid;
-    gap: 5px;
-    margin-bottom: 12px;
+    gap: 7px;
     color: var(--ink);
     font-size: 0.85rem;
     font-weight: 600;
@@ -59,12 +58,13 @@
   .setting-field select {
     width: 100%;
     min-width: 0;
-    padding: 6px 8px;
-    border: 1px solid color-mix(in srgb, CanvasText 18%, Canvas);
-    border-radius: 8px;
-    background: Canvas;
-    color: CanvasText;
-    font: 400 0.85rem system-ui, sans-serif;
+    min-height: 42px;
+    padding: 6px 10px;
+    border: 1px solid var(--rule);
+    border-radius: 10px;
+    background: var(--sidebar-surface);
+    color: var(--ink);
+    font: 400 1rem system-ui, sans-serif;
   }
   :is(.setting-field select, .history button, .attachment-formats button, #submit-btn):focus-visible {
     outline: 2px solid var(--accent);
@@ -99,13 +99,23 @@
     right: 0;
     width: min(250px, calc(100vw - 64px));
     padding: 14px;
-    border: 1px solid #dedede;
-    border-radius: 12px;
-    background: #fff;
+    border: 1px solid var(--rule);
+    border-radius: 14px;
+    background: var(--surface);
     box-shadow: 0 6px 18px rgba(0, 0, 0, 0.08);
   }
+  .preferences-panel {
+    display: grid;
+    gap: 14px;
+    box-sizing: border-box;
+    width: min(320px, 100%);
+    max-height: min(420px, var(--preferences-room, 60dvh));
+    overflow: auto;
+  }
+  .preferences-panel h2 { margin: 0; color: var(--ink); font-size: 1rem; }
+  .search-setting { border-top: 1px solid var(--rule); padding-top: 8px; }
   .search-option { display: flex; gap: 12px; align-items: center; justify-content: space-between; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
-  .settings-help { margin: 6px 0 0; font-size: 0.78rem; line-height: 1.45; color: #595959; }
+  .settings-help { display: block; margin-top: 3px; font-size: 0.78rem; line-height: 1.45; font-weight: 400; color: var(--muted); }
   .search-switch {
     appearance: none;
     flex: none;
@@ -427,6 +437,8 @@
     #submit-btn { grid-column: 4; width: 44px; padding: 0; border-radius: 50%; }
     .send-label { display: none; }
     .send-icon { display: inline; font-size: 1.35rem; line-height: 1; }
+    .preferences-panel { width: 100%; }
+    .setting-field select, .search-option { min-height: 44px; }
     #submit-btn { transition: background-color 140ms ease, transform 140ms ease; }
     #submit-btn:enabled:active { transform: scale(0.92); }
     .file-chip { max-width: min(320px, 100%); box-sizing: border-box; }
@@ -442,13 +454,13 @@
     html[data-theme="system"] { color-scheme: dark; }
   }
   html[data-theme="dark"] body { color: CanvasText; background: Canvas; }
-  html[data-theme="dark"] :is(.settings-help, #pdf-options p) { color: GrayText; }
-  html[data-theme="dark"] :is(.settings summary, .settings-panel, .attach-btn) { color: CanvasText; background: Canvas; border-color: GrayText; }
+  html[data-theme="dark"] #pdf-options p { color: GrayText; }
+  html[data-theme="dark"] :is(.settings summary, .attach-btn) { color: CanvasText; background: Canvas; border-color: GrayText; }
   html[data-theme="dark"] :is(.settings summary:hover, .settings[open] summary) { color: CanvasText; background: Field; }
   @media (prefers-color-scheme: dark) {
     html[data-theme="system"] body { color: CanvasText; background: Canvas; }
-    html[data-theme="system"] :is(.settings-help, #pdf-options p) { color: GrayText; }
-    html[data-theme="system"] :is(.settings summary, .settings-panel, .attach-btn) { color: CanvasText; background: Canvas; border-color: GrayText; }
+    html[data-theme="system"] #pdf-options p { color: GrayText; }
+    html[data-theme="system"] :is(.settings summary, .attach-btn) { color: CanvasText; background: Canvas; border-color: GrayText; }
     html[data-theme="system"] :is(.settings summary:hover, .settings[open] summary) { color: CanvasText; background: Field; }
   }
   html[data-theme] .attachment-menu :is(summary:hover, summary:focus-visible),
@@ -517,7 +529,8 @@
           <circle cx="12" cy="12" r="3"/>
         </svg>
       </summary>
-      <div class="settings-panel">
+      <div class="settings-panel preferences-panel">
+        <h2>Настройки чата</h2>
         <label class="setting-field" for="model-choice">Модель ответа
           <select id="model-choice" disabled>
             <option value="default">По умолчанию</option>
@@ -534,11 +547,12 @@
             <option value="system">Как в системе</option>
           </select>
         </label>
-        <label class="search-option">
-          Гибридный поиск
-          <input id="hybrid-search" class="search-switch" type="checkbox" role="switch" aria-describedby="search-help" disabled>
-        </label>
-        <p id="search-help" class="settings-help">Ищет по смыслу и ключевым словам. Когда выключен, поиск идёт по смыслу.</p>
+        <div class="search-setting">
+          <label class="search-option">
+            <span>Гибридный поиск<span id="search-help" class="settings-help">Учитывает смысл и ключевые слова.</span></span>
+            <input id="hybrid-search" class="search-switch" type="checkbox" role="switch" aria-label="Гибридный поиск" aria-describedby="search-help" disabled>
+          </label>
+        </div>
       </div>
     </details>
     <button id="submit-btn" type="submit" aria-label="Отправить" disabled><span class="send-label">Отправить</span><span class="send-icon" aria-hidden="true">↑</span></button>

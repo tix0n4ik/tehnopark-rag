@@ -17,6 +17,7 @@ let historySwipe = null;
 const attachmentMenu = document.querySelector('.attachment-menu');
 const attachmentSummary = attachmentMenu.querySelector('summary');
 const form = $('ask-form');
+const preferences = document.querySelector('.preferences-panel');
 const chatPath = (id, suffix = '') => '/api/chats/' + encodeURIComponent(id) + suffix;
 
 let chatIndex = [];
@@ -447,6 +448,14 @@ document.addEventListener('pointermove', (event) => {
 document.addEventListener('pointerup', () => { historySwipe = null; });
 document.addEventListener('pointercancel', () => { historySwipe = null; });
 form.addEventListener('submit', submit);
+const resizePreferences = () => {
+  const room = Math.max(0, form.getBoundingClientRect().top - 18);
+  preferences.style.setProperty('--preferences-room', room + 'px');
+};
+const preferencesObserver = new ResizeObserver(resizePreferences);
+preferencesObserver.observe(main);
+preferencesObserver.observe(form.parentElement);
+preferences.parentElement.addEventListener('toggle', resizePreferences);
 questionInput.addEventListener('input', updateSubmit);
 questionInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !mobileLayout.matches) {
