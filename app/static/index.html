@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <script src="/chat.js" defer></script>
 <title>Ассистент</title>
 <style>
@@ -355,10 +355,27 @@
   @media (max-width: 720px) {
     body { display: flex; flex-direction: column; height: 100dvh; min-height: 0; }
     .main { flex: 1; height: auto; min-height: 0; }
-    .conversation { min-height: 100px; }
-    .workspace-header { padding-top: 16px; }
-    #submit-btn { padding-inline: 10px; }
-    .history { position: static; align-self: stretch; height: auto; padding: 8px 12px; border-right: 0; border-bottom: 1px solid color-mix(in srgb, CanvasText 12%, Canvas); }
+    .container {
+      --workspace-padding: max(14px, env(safe-area-inset-left), env(safe-area-inset-right));
+    }
+    .conversation { min-height: 0; scrollbar-gutter: auto; }
+    .workspace-header { padding: 12px 0; }
+    h1 { font-size: 1.15rem; }
+    .chat { gap: 18px; padding-block: 18px; }
+    .msg.user { max-width: 90%; }
+    .msg.assistant { padding-inline: 0; }
+    .compose-area { padding: 8px 0 max(10px, env(safe-area-inset-bottom)); }
+    :is(#ask-form .settings summary, #submit-btn, .history button, .attachment-formats button) { min-height: 44px; }
+    #ask-form .settings summary { width: 44px; }
+    #submit-btn { padding-inline: 12px; }
+    .history {
+      position: static;
+      align-self: stretch;
+      height: auto;
+      padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+      border-right: 0;
+      border-bottom: 1px solid var(--rule);
+    }
     #history-toggle { display: flex; align-items: center; justify-content: space-between; }
     #history-toggle::after {
       content: "";
@@ -371,7 +388,18 @@
     }
     #history-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-bottom: -3px; }
     .history-heading, #history-content { display: none; }
-    #history-toggle[aria-expanded="true"] + #history-content { display: block; max-height: 32dvh; overflow: auto; }
+    #history-toggle[aria-expanded="true"] + #history-content {
+      display: block;
+      max-height: 28dvh;
+      padding-bottom: 8px;
+      overflow: auto;
+    }
+  }
+  @media (max-width: 520px) {
+    #ask-form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 6px; }
+    #question { grid-column: 2 / -1; min-height: 44px; }
+    #submit-btn { grid-column: 3; }
+    .file-chip { max-width: min(320px, 100%); box-sizing: border-box; }
   }
   .msg, #upload-error { overflow-wrap: anywhere; }
   #upload-error { white-space: pre-line; }
