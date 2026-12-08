@@ -145,7 +145,12 @@
     flex: 1;
     min-width: 0;
     padding: 10px 12px;
-    font-size: 1rem;
+    font: inherit;
+    line-height: 1.4;
+    resize: none;
+    min-height: 44px;
+    max-height: 120px;
+    box-sizing: border-box;
     border: 1px solid transparent;
     border-radius: 10px;
   }
@@ -345,8 +350,8 @@
   #new-chat:enabled:hover {
     background: color-mix(in srgb, var(--accent) 10%, var(--accent-wash));
   }
-  #history-toggle { display: none; }
-  .attachment-menu { position: relative; }
+  #history-toggle, #history-close, .send-icon { display: none; }
+  .attachment-menu { position: relative; order: -1; }
   .attachment-menu summary { border-radius: 10px; }
   .attachment-menu .settings-panel { right: auto; left: 0; width: 180px; padding: 4px; }
   .attachment-formats small { display: block; margin-top: 2px; color: GrayText; }
@@ -359,7 +364,12 @@
       --workspace-padding: max(14px, env(safe-area-inset-left), env(safe-area-inset-right));
     }
     .conversation { min-height: 0; scrollbar-gutter: auto; }
-    .workspace-header { padding: 12px 0; }
+    .workspace-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: max(6px, env(safe-area-inset-top)) 0 6px;
+    }
     h1 { font-size: 1.15rem; }
     .chat { gap: 18px; padding-block: 18px; }
     .msg.user { max-width: 90%; }
@@ -368,37 +378,46 @@
     :is(#ask-form .settings summary, #submit-btn, .history button, .attachment-formats button) { min-height: 44px; }
     #ask-form .settings summary { width: 44px; }
     #submit-btn { padding-inline: 12px; }
+    #history-backdrop {
+      position: fixed;
+      z-index: 4;
+      inset: 0;
+      background: rgba(15, 23, 36, 0.42);
+    }
     .history {
-      position: static;
-      align-self: stretch;
-      height: auto;
-      padding: env(safe-area-inset-top) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
-      border-right: 0;
-      border-bottom: 1px solid var(--rule);
+      display: none;
+      position: fixed;
+      z-index: 5;
+      inset: 0 auto 0 0;
+      width: min(86vw, 320px);
+      height: 100dvh;
+      padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      overscroll-behavior: contain;
     }
-    #history-toggle { display: flex; align-items: center; justify-content: space-between; }
-    #history-toggle::after {
-      content: "";
-      width: 6px;
-      height: 6px;
-      border-right: 1.5px solid currentColor;
-      border-bottom: 1.5px solid currentColor;
-      transform: rotate(45deg);
-      margin: 0 3px 3px 0;
+    .history.is-open { display: block; }
+    .history-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .history-heading { color: var(--ink); margin: 0 0 0 8px; font-size: 1rem; }
+    :is(#history-toggle, #history-close) {
+      display: grid;
+      place-items: center;
+      width: 44px;
+      height: 44px;
+      flex: none;
+      padding: 0;
+      border-radius: 10px;
+      background: transparent;
+      color: var(--ink);
+      font: 1.35rem system-ui, sans-serif;
     }
-    #history-toggle[aria-expanded="true"]::after { transform: rotate(225deg); margin-bottom: -3px; }
-    .history-heading, #history-content { display: none; }
-    #history-toggle[aria-expanded="true"] + #history-content {
-      display: block;
-      max-height: 28dvh;
-      padding-bottom: 8px;
-      overflow: auto;
-    }
-  }
-  @media (max-width: 520px) {
-    #ask-form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 4px 6px; }
-    #question { grid-column: 2 / -1; min-height: 44px; }
-    #submit-btn { grid-column: 3; }
+    :is(#history-toggle, #history-close):focus-visible { outline: 2px solid var(--accent); }
+    #ask-form { display: grid; grid-template-columns: auto 1fr auto auto; gap: 4px; padding: 6px; border-radius: 18px; }
+    #question { grid-column: 1 / -1; width: 100%; padding: 9px 10px; }
+    #ask-form .attachment-menu { order: 0; }
+    #ask-form .settings:not(.attachment-menu) { grid-column: 3; }
+    #ask-form .settings summary { background: transparent; border-color: transparent; }
+    #submit-btn { grid-column: 4; width: 44px; padding: 0; border-radius: 50%; }
+    .send-label { display: none; }
+    .send-icon { display: inline; font-size: 1.35rem; line-height: 1; }
     .file-chip { max-width: min(320px, 100%); box-sizing: border-box; }
   }
   .msg, #upload-error { overflow-wrap: anywhere; }
@@ -427,9 +446,12 @@
 </style>
 </head>
 <body>
-<aside class="history" aria-label="История бесед">
-  <h2 class="history-heading">Беседы</h2>
-  <button id="history-toggle" type="button" aria-expanded="false" aria-controls="history-content">Беседы</button>
+<div id="history-backdrop" hidden></div>
+<aside class="history" id="history-panel" aria-label="История бесед">
+  <div class="history-bar">
+    <h2 class="history-heading">Беседы</h2>
+    <button id="history-close" type="button" aria-label="Закрыть историю бесед">×</button>
+  </div>
   <div id="history-content">
     <button id="new-chat" type="button" disabled>Новая беседа</button>
     <nav id="chat-list" aria-label="Сохранённые беседы"></nav>
@@ -438,6 +460,7 @@
 <main class="main">
 <div class="container">
   <header class="workspace-header">
+    <button id="history-toggle" type="button" aria-label="Открыть историю бесед" aria-expanded="false" aria-controls="history-panel">☰</button>
     <h1>Ассистент по знаниям</h1>
   </header>
   <input id="file-input" type="file" accept=".txt,.md,.pdf,.jpg,.jpeg,.png" multiple hidden>
@@ -461,6 +484,7 @@
   <div id="attachment" aria-live="polite"></div>
   <div id="upload-error" role="status" hidden></div>
   <form id="ask-form">
+    <textarea id="question" rows="1" maxlength="8000" aria-label="Вопрос" placeholder="Введите вопрос"></textarea>
     <details class="settings attachment-menu">
       <summary aria-label="Добавить файлы" title="Добавить файлы" aria-disabled="true">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
@@ -472,7 +496,6 @@
         <button id="pdf-manual" type="button" data-accept=".pdf" hidden>PDF с выбором страниц<small>Указать страницы с графиками</small></button>
       </div>
     </details>
-    <input id="question" type="text" maxlength="8000" aria-label="Вопрос" placeholder="Введите вопрос">
     <details class="settings">
       <summary aria-label="Настройки" title="Настройки">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -504,7 +527,7 @@
         <p id="search-help" class="settings-help">Ищет по смыслу и ключевым словам. Когда выключен, поиск идёт по смыслу.</p>
       </div>
     </details>
-    <button id="submit-btn" type="submit" disabled>Отправить</button>
+    <button id="submit-btn" type="submit" aria-label="Отправить" disabled><span class="send-label">Отправить</span><span class="send-icon" aria-hidden="true">↑</span></button>
   </form>
   </div>
 </div>

@@ -9,6 +9,10 @@ const modelChoice = $('model-choice');
 const main = document.querySelector('.main');
 const chatList = $('chat-list');
 const historyToggle = $('history-toggle');
+const historyPanel = $('history-panel');
+const historyClose = $('history-close');
+const historyBackdrop = $('history-backdrop');
+const mobileLayout = matchMedia('(max-width: 720px)');
 const attachmentMenu = document.querySelector('.attachment-menu');
 const attachmentSummary = attachmentMenu.querySelector('summary');
 const form = $('ask-form');
@@ -150,7 +154,26 @@ function renderTranscript() {
 }
 
 function updateSubmit() {
+  questionInput.style.height = 'auto';
+  questionInput.style.height = Math.min(questionInput.scrollHeight + 2, 120) + 'px';
   $('submit-btn').disabled = busy || !questionInput.value.trim();
+}
+
+function setHistoryOpen(open) {
+  const wasOpen = historyPanel.classList.contains('is-open');
+  historyPanel.classList.toggle('is-open', open);
+  historyBackdrop.hidden = !open;
+  historyToggle.setAttribute('aria-expanded', String(open));
+  main.inert = open;
+  if (open) {
+    historyPanel.setAttribute('role', 'dialog');
+    historyPanel.setAttribute('aria-modal', 'true');
+    historyClose.focus();
+  } else {
+    historyPanel.removeAttribute('role');
+    historyPanel.removeAttribute('aria-modal');
+    if (wasOpen && mobileLayout.matches) historyToggle.focus();
+  }
 }
 
 function renderControls() {
@@ -176,7 +199,7 @@ async function updateIndex() {
 
 async function selectChat(id) {
   if (busy) return;
-  historyToggle.setAttribute('aria-expanded', 'false');
+  setHistoryOpen(false);
   if (current?.id === id) return;
   busy = true;
   showNotice();
@@ -391,10 +414,22 @@ theme.addEventListener('change', () => {
 });
 $('new-chat').addEventListener('click', () => selectChat(null));
 historyToggle.addEventListener('click', () => {
-  historyToggle.setAttribute('aria-expanded', String(historyToggle.getAttribute('aria-expanded') === 'false'));
+  setHistoryOpen(true);
+});
+historyClose.addEventListener('click', () => setHistoryOpen(false));
+historyBackdrop.addEventListener('click', () => setHistoryOpen(false));
+mobileLayout.addEventListener('change', () => setHistoryOpen(false));
+historyPanel.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && historyPanel.classList.contains('is-open')) setHistoryOpen(false);
 });
 form.addEventListener('submit', submit);
 questionInput.addEventListener('input', updateSubmit);
+questionInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && !mobileLayout.matches) {
+    event.preventDefault();
+    if (questionInput.value.trim() && !busy) form.requestSubmit();
+  }
+});
 for (const menu of document.querySelectorAll('.settings')) {
   document.addEventListener('click', (event) => {
     if (!menu.contains(event.target)) menu.open = false;
