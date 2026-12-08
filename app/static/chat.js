@@ -434,15 +434,16 @@ document.addEventListener('pointerdown', (event) => {
     historySwipe = { id: event.pointerId, x: event.clientX, y: event.clientY, open };
   }
 });
-document.addEventListener('pointerup', (event) => {
+document.addEventListener('pointermove', (event) => {
   if (historySwipe?.id !== event.pointerId) return;
   const { x, y, open } = historySwipe;
-  historySwipe = null;
   const deltaX = event.clientX - x;
   const deltaY = event.clientY - y;
-  if (Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY) * 1.5) return;
-  if (open ? deltaX < 0 : deltaX > 0) setHistoryOpen(!open);
+  if ((open ? -deltaX : deltaX) < 38 || Math.abs(deltaX) < Math.abs(deltaY) * 1.5) return;
+  historySwipe = null;
+  setHistoryOpen(!open);
 });
+document.addEventListener('pointerup', () => { historySwipe = null; });
 document.addEventListener('pointercancel', () => { historySwipe = null; });
 form.addEventListener('submit', submit);
 questionInput.addEventListener('input', updateSubmit);
