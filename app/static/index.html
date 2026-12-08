@@ -350,7 +350,7 @@
   #new-chat:enabled:hover {
     background: color-mix(in srgb, var(--accent) 10%, var(--accent-wash));
   }
-  #history-toggle, #history-close, .send-icon { display: none; }
+  #history-toggle, #history-close, #history-backdrop, .send-icon { display: none; }
   .attachment-menu { position: relative; order: -1; }
   .attachment-menu summary { border-radius: 10px; }
   .attachment-menu .settings-panel { right: auto; left: 0; width: 180px; padding: 4px; }
@@ -379,13 +379,17 @@
     #ask-form .settings summary { width: 44px; }
     #submit-btn { padding-inline: 12px; }
     #history-backdrop {
+      display: block;
       position: fixed;
       z-index: 4;
       inset: 0;
       background: rgba(15, 23, 36, 0.42);
+      opacity: 0;
+      visibility: hidden;
+      transition: opacity 180ms ease, visibility 180ms;
     }
+    #history-backdrop.is-open { opacity: 1; visibility: visible; }
     .history {
-      display: none;
       position: fixed;
       z-index: 5;
       inset: 0 auto 0 0;
@@ -393,8 +397,12 @@
       height: 100dvh;
       padding: max(12px, env(safe-area-inset-top)) 12px max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
       overscroll-behavior: contain;
+      visibility: hidden;
+      transform: translateX(-100%);
+      transition: transform 220ms ease-out, visibility 220ms;
     }
-    .history.is-open { display: block; }
+    .history.is-open { visibility: visible; transform: translateX(0); transition-property: transform; }
+    :is(.history, .conversation) { touch-action: pan-y pinch-zoom; }
     .history-bar { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
     .history-heading { color: var(--ink); margin: 0 0 0 8px; font-size: 1rem; }
     :is(#history-toggle, #history-close) {
@@ -418,7 +426,12 @@
     #submit-btn { grid-column: 4; width: 44px; padding: 0; border-radius: 50%; }
     .send-label { display: none; }
     .send-icon { display: inline; font-size: 1.35rem; line-height: 1; }
+    #submit-btn { transition: background-color 140ms ease, transform 140ms ease; }
+    #submit-btn:enabled:active { transform: scale(0.92); }
     .file-chip { max-width: min(320px, 100%); box-sizing: border-box; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :is(.history, #history-backdrop, #submit-btn) { transition: none; }
   }
   .msg, #upload-error { overflow-wrap: anywhere; }
   #upload-error { white-space: pre-line; }
@@ -446,7 +459,7 @@
 </style>
 </head>
 <body>
-<div id="history-backdrop" hidden></div>
+<div id="history-backdrop" aria-hidden="true"></div>
 <aside class="history" id="history-panel" aria-label="История бесед">
   <div class="history-bar">
     <h2 class="history-heading">Беседы</h2>

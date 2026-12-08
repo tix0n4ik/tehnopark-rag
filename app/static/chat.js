@@ -13,6 +13,7 @@ const historyPanel = $('history-panel');
 const historyClose = $('history-close');
 const historyBackdrop = $('history-backdrop');
 const mobileLayout = matchMedia('(max-width: 720px)');
+let historySwipe = null;
 const attachmentMenu = document.querySelector('.attachment-menu');
 const attachmentSummary = attachmentMenu.querySelector('summary');
 const form = $('ask-form');
@@ -162,9 +163,10 @@ function updateSubmit() {
 function setHistoryOpen(open) {
   const wasOpen = historyPanel.classList.contains('is-open');
   historyPanel.classList.toggle('is-open', open);
-  historyBackdrop.hidden = !open;
+  historyBackdrop.classList.toggle('is-open', open);
   historyToggle.setAttribute('aria-expanded', String(open));
   main.inert = open;
+  historyPanel.inert = !open && mobileLayout.matches;
   if (open) {
     historyPanel.setAttribute('role', 'dialog');
     historyPanel.setAttribute('aria-modal', 'true');
@@ -422,6 +424,26 @@ mobileLayout.addEventListener('change', () => setHistoryOpen(false));
 historyPanel.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && historyPanel.classList.contains('is-open')) setHistoryOpen(false);
 });
+document.addEventListener('pointerdown', (event) => {
+  historySwipe = null;
+  if (!mobileLayout.matches || event.pointerType !== 'touch' || !event.isPrimary) return;
+  const open = historyPanel.classList.contains('is-open');
+  const startsAtEdge = event.clientX >= 14 && event.clientX <= 38 &&
+    event.target.closest('.conversation') && !event.target.closest('a, button');
+  if (open ? historyPanel.contains(event.target) : startsAtEdge) {
+    historySwipe = { id: event.pointerId, x: event.clientX, y: event.clientY, open };
+  }
+});
+document.addEventListener('pointerup', (event) => {
+  if (historySwipe?.id !== event.pointerId) return;
+  const { x, y, open } = historySwipe;
+  historySwipe = null;
+  const deltaX = event.clientX - x;
+  const deltaY = event.clientY - y;
+  if (Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY) * 1.5) return;
+  if (open ? deltaX < 0 : deltaX > 0) setHistoryOpen(!open);
+});
+document.addEventListener('pointercancel', () => { historySwipe = null; });
 form.addEventListener('submit', submit);
 questionInput.addEventListener('input', updateSubmit);
 questionInput.addEventListener('keydown', (event) => {
